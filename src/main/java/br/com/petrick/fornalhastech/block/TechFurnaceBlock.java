@@ -41,7 +41,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  public static final IntegerProperty MODE=IntegerProperty.create("mode",0,2);
  public static final IntegerProperty VISUAL_COLOR=IntegerProperty.create("visual_color",0,6);
  public static final float CASING_INSET = 0.75F;
- public static final float CORNER_INSET = 0.0625F;
+ public static final float CORNER_INSET = 0.40625F;
  public static final float CORNER_SIZE = 1.96875F;
  private static final VoxelShape CASING_SHAPE = createCasingShape();
 
