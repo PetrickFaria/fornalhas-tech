@@ -29,6 +29,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkHooks;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 import javax.annotation.Nullable;
 public class TechFurnaceBlock extends BaseEntityBlock {
  public static final DirectionProperty FACING=BlockStateProperties.HORIZONTAL_FACING;
@@ -37,6 +40,34 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  public static final BooleanProperty COOKING=BooleanProperty.create("cooking");
  public static final IntegerProperty MODE=IntegerProperty.create("mode",0,2);
  public static final IntegerProperty VISUAL_COLOR=IntegerProperty.create("visual_color",0,6);
+ public static final float CASING_INSET = 0.75F;
+ public static final float CORNER_INSET = 0.0625F;
+ public static final float CORNER_SIZE = 1.96875F;
+ private static final VoxelShape CASING_SHAPE = createCasingShape();
+
+ private static VoxelShape createCasingShape() {
+  double inset = CASING_INSET, limit = 16 - inset;
+  VoxelShape shape = box(inset, inset, inset, limit, limit, limit);
+  double far = 16 - CORNER_INSET - CORNER_SIZE;
+  double[] corners = {CORNER_INSET, far};
+  for (double x : corners) {
+   for (double y : corners) {
+    for (double z : corners) {
+     shape = Shapes.or(shape, box(x, y, z, x + CORNER_SIZE, y + CORNER_SIZE, z + CORNER_SIZE));
+    }
+   }
+  }
+  return shape;
+ }
+
+ @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+  return state.getValue(MODE) == 0 ? CASING_SHAPE : super.getShape(state, level, pos, context);
+ }
+
+ @Override public VoxelShape getBlockSupportShape(BlockState state, BlockGetter level, BlockPos pos) {
+  // Keep existing attachments supported when loading a world with the new casing.
+  return Shapes.block();
+ }
  public TechFurnaceBlock(Properties p){super(p);registerDefaultState(stateDefinition.any().setValue(FACING,Direction.NORTH).setValue(LIT,false).setValue(CORE,false).setValue(COOKING,false).setValue(MODE,0).setValue(VISUAL_COLOR,0));}
  @Override protected void createBlockStateDefinition(StateDefinition.Builder<net.minecraft.world.level.block.Block,BlockState> b){b.add(FACING,LIT,CORE,COOKING,MODE,VISUAL_COLOR);}
  @Nullable @Override public BlockState getStateForPlacement(BlockPlaceContext c){return defaultBlockState().setValue(FACING,c.getHorizontalDirection().getOpposite());}
@@ -72,10 +103,13 @@ public class TechFurnaceBlock extends BaseEntityBlock {
   double centerX = pos.getX() + 0.5D;
   double centerY = pos.getY();
   double centerZ = pos.getZ() + 0.5D;
-  double across = random.nextDouble() * 0.6D - 0.3D;
-  double frontX = facing.getAxis() == Direction.Axis.X ? facing.getStepX() * 0.52D : across;
-  double frontZ = facing.getAxis() == Direction.Axis.Z ? facing.getStepZ() * 0.52D : across;
-  double y = centerY + random.nextDouble() * 6.0D / 16.0D;
+  double inset = CASING_INSET / 16.0D;
+  double span = 1 - 2 * inset;
+  double across = (random.nextDouble() * 0.6D - 0.3D) * span;
+  double front = 0.52D - inset;
+  double frontX = facing.getAxis() == Direction.Axis.X ? facing.getStepX() * front : across;
+  double frontZ = facing.getAxis() == Direction.Axis.Z ? facing.getStepZ() * front : across;
+  double y = centerY + inset + random.nextDouble() * 6.0D / 16.0D * span;
   level.addParticle(ModParticles.TECH_FLAME.get(), centerX + frontX, y, centerZ + frontZ, 0.0D, 0.0D, 0.0D);
  }
  @Override public boolean isSignalSource(BlockState state) { return true; }

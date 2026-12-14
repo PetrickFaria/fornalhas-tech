@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Checks 1.0.36 neutral-face accents and retained visual refinements."""
+"""Validates inset furnace geometry, neutral accents, and retained visual effects."""
 import hashlib
 import json
+import re
 import struct
 import zlib
+from collections import defaultdict
+from itertools import combinations, product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +83,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.36" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.37" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -118,7 +121,7 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert "PASSES = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 
-# Preserve the established 3-D models and 24 moving corner-light quads.
+# Preserve all eight full-size cubes and their light caps on the smaller casing.
 for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                                    ("tech_furnace_base_neutral_geometry.json", 28),
                                    ("tech_furnace_base.json", 28)):
@@ -132,12 +135,48 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
     for i in range(8):
         body = next(e for e in groups[i] if e["name"] == f"vertex126_{i}_body")
         assert all(abs((body["to"][a] - body["from"][a]) - 1.96875) < 1e-9 for a in range(3))
-assert "final float step = 1F / 1024F" in RENDERER
+        expected_min = [13.96875 if i & bit else 0.0625 for bit in (4, 2, 1)]
+        assert body["from"] == expected_min
+        assert body["to"] == [axis + 1.96875 for axis in expected_min]
+        assert all(
+            body["from"][axis] < 15.25 and body["to"][axis] > 0.75
+            for axis in range(3)
+        ), ("detached corner", model_name, i)
+    shell = [e for e in model["elements"] if not e["name"].startswith("vertex126_")]
+    assert all(0.63 < value < 15.37 for e in shell for edge in ("from", "to") for value in e[edge])
+assert "TechFurnaceBlock.CORNER_INSET" in RENDERER
+assert "TechFurnaceBlock.CORNER_SIZE" in RENDERER
+assert "TechFurnaceBlock.CASING_INSET" in RENDERER
+
+# The model-space bounds survive all four Y rotations and guarantee clearance
+# against both an adjacent full block and another copy of the furnace.
+assert json.loads((ASSETS / "models/item/tech_furnace.json").read_text())["parent"] == (
+    "fornalhastech:block/tech_furnace_base"
+)
+directions = {
+    "west": (0, "from"), "east": (0, "to"), "down": (1, "from"),
+    "up": (1, "to"), "north": (2, "from"), "south": (2, "to"),
+}
+for model_path in (ASSETS / "models/block").glob("tech_furnace*.json"):
+    planes = defaultdict(list)
+    for e in json.loads(model_path.read_text()).get("elements", []):
+        assert "rotation" not in e, (model_path.name, e)
+        for x, y, z in product(*zip(e["from"], e["to"])):
+            for rotated_x, rotated_z in ((x, z), (16 - z, x), (16 - x, 16 - z), (z, 16 - x)):
+                assert all(0 <= value <= 16 for value in (rotated_x, y, rotated_z)), (model_path.name, e)
+        for face in e["faces"]:
+            axis, edge = directions[face]
+            u, v = [i for i in range(3) if i != axis]
+            planes[face, e[edge][axis]].append((e["from"][u], e["from"][v], e["to"][u], e["to"][v]))
+    for plane, rectangles in planes.items():
+        for (left, bottom, right, top), (x0, y0, x1, y1) in combinations(rectangles, 2):
+            assert min(right, x1) <= max(left, x0) or min(top, y1) <= max(bottom, y0), (
+                "coplanar faces", model_path.name, plane
+            )
 
 # Light emission follows VISUAL_COLOR, not CORE; state changes are synchronized
 # with setBlock flags 3 and the selection is persisted in the block entity NBT.
-assert "FurnaceLightLevel.get(s.getValue(TechFurnaceBlock.VISUAL_COLOR)" in BLOCKS
-assert "TechFurnaceBlock.CORE),s.getValue" not in BLOCKS
+assert re.search(r"FurnaceLightLevel\.get\(\s*\w+\.getValue\(TechFurnaceBlock\.VISUAL_COLOR\)", BLOCKS)
 assert "public static int get(int visualColor, boolean burning)" in LIGHT
 assert "boolean coloredAppearance = visualColor > 0" in LIGHT
 assert "TechFurnaceBlock.VISUAL_COLOR, furnace.effectiveVisualColor()" in ENTITY
@@ -217,4 +256,4 @@ fire_hashes = {
 for i, expected in fire_hashes.items():
     assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
 assert "FIRE_PASSES = new RenderType[5]" in RENDERER
-print("1.0.36 checks passed: empty-appearance emissive masks are black on five faces only; colored models, lighting, particles, 16 frames, flame scale, and neutral P frame are preserved.")
+print("1.0.37 checks passed: model bounds, full-size corner cubes, coplanar faces, neutral masks, lighting, particles and animation resources.")

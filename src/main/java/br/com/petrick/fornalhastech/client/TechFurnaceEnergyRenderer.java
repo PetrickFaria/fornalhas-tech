@@ -33,34 +33,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     };
     private static final float[][] NORMALS = {{0,0,-1},{0,0,1},{-1,0,0},{1,0,0},{0,1,0}};
     private static final float[][] UV = {{0,0},{0,1},{1,1},{1,0}};
-    // Exactly 24 recessed corner caps, generated from the unchanged cube envelopes.
-    private static final float[][][] CORNER_VERTICES = {
-        {{-0.028735351562F,0.046630859375F,0.015869140625F},{-0.028735351562F,0.015869140625F,0.015869140625F},{-0.028735351562F,0.015869140625F,0.046630859375F},{-0.028735351562F,0.046630859375F,0.046630859375F}},
-        {{0.015869140625F,-0.028735351562F,0.046630859375F},{0.015869140625F,-0.028735351562F,0.015869140625F},{0.046630859375F,-0.028735351562F,0.015869140625F},{0.046630859375F,-0.028735351562F,0.046630859375F}},
-        {{0.046630859375F,0.046630859375F,-0.028735351562F},{0.046630859375F,0.015869140625F,-0.028735351562F},{0.015869140625F,0.015869140625F,-0.028735351562F},{0.015869140625F,0.046630859375F,-0.028735351562F}},
-        {{-0.028735351562F,0.046630859375F,0.953369140625F},{-0.028735351562F,0.015869140625F,0.953369140625F},{-0.028735351562F,0.015869140625F,0.984130859375F},{-0.028735351562F,0.046630859375F,0.984130859375F}},
-        {{0.015869140625F,-0.028735351562F,0.984130859375F},{0.015869140625F,-0.028735351562F,0.953369140625F},{0.046630859375F,-0.028735351562F,0.953369140625F},{0.046630859375F,-0.028735351562F,0.984130859375F}},
-        {{0.015869140625F,0.046630859375F,1.028735351562F},{0.015869140625F,0.015869140625F,1.028735351562F},{0.046630859375F,0.015869140625F,1.028735351562F},{0.046630859375F,0.046630859375F,1.028735351562F}},
-        {{-0.028735351562F,0.984130859375F,0.015869140625F},{-0.028735351562F,0.953369140625F,0.015869140625F},{-0.028735351562F,0.953369140625F,0.046630859375F},{-0.028735351562F,0.984130859375F,0.046630859375F}},
-        {{0.015869140625F,1.028735351562F,0.015869140625F},{0.015869140625F,1.028735351562F,0.046630859375F},{0.046630859375F,1.028735351562F,0.046630859375F},{0.046630859375F,1.028735351562F,0.015869140625F}},
-        {{0.046630859375F,0.984130859375F,-0.028735351562F},{0.046630859375F,0.953369140625F,-0.028735351562F},{0.015869140625F,0.953369140625F,-0.028735351562F},{0.015869140625F,0.984130859375F,-0.028735351562F}},
-        {{-0.028735351562F,0.984130859375F,0.953369140625F},{-0.028735351562F,0.953369140625F,0.953369140625F},{-0.028735351562F,0.953369140625F,0.984130859375F},{-0.028735351562F,0.984130859375F,0.984130859375F}},
-        {{0.015869140625F,1.028735351562F,0.953369140625F},{0.015869140625F,1.028735351562F,0.984130859375F},{0.046630859375F,1.028735351562F,0.984130859375F},{0.046630859375F,1.028735351562F,0.953369140625F}},
-        {{0.015869140625F,0.984130859375F,1.028735351562F},{0.015869140625F,0.953369140625F,1.028735351562F},{0.046630859375F,0.953369140625F,1.028735351562F},{0.046630859375F,0.984130859375F,1.028735351562F}},
-        {{1.028735351562F,0.046630859375F,0.046630859375F},{1.028735351562F,0.015869140625F,0.046630859375F},{1.028735351562F,0.015869140625F,0.015869140625F},{1.028735351562F,0.046630859375F,0.015869140625F}},
-        {{0.953369140625F,-0.028735351562F,0.046630859375F},{0.953369140625F,-0.028735351562F,0.015869140625F},{0.984130859375F,-0.028735351562F,0.015869140625F},{0.984130859375F,-0.028735351562F,0.046630859375F}},
-        {{0.984130859375F,0.046630859375F,-0.028735351562F},{0.984130859375F,0.015869140625F,-0.028735351562F},{0.953369140625F,0.015869140625F,-0.028735351562F},{0.953369140625F,0.046630859375F,-0.028735351562F}},
-        {{1.028735351562F,0.046630859375F,0.984130859375F},{1.028735351562F,0.015869140625F,0.984130859375F},{1.028735351562F,0.015869140625F,0.953369140625F},{1.028735351562F,0.046630859375F,0.953369140625F}},
-        {{0.953369140625F,-0.028735351562F,0.984130859375F},{0.953369140625F,-0.028735351562F,0.953369140625F},{0.984130859375F,-0.028735351562F,0.953369140625F},{0.984130859375F,-0.028735351562F,0.984130859375F}},
-        {{0.953369140625F,0.046630859375F,1.028735351562F},{0.953369140625F,0.015869140625F,1.028735351562F},{0.984130859375F,0.015869140625F,1.028735351562F},{0.984130859375F,0.046630859375F,1.028735351562F}},
-        {{1.028735351562F,0.984130859375F,0.046630859375F},{1.028735351562F,0.953369140625F,0.046630859375F},{1.028735351562F,0.953369140625F,0.015869140625F},{1.028735351562F,0.984130859375F,0.015869140625F}},
-        {{0.953369140625F,1.028735351562F,0.015869140625F},{0.953369140625F,1.028735351562F,0.046630859375F},{0.984130859375F,1.028735351562F,0.046630859375F},{0.984130859375F,1.028735351562F,0.015869140625F}},
-        {{0.984130859375F,0.984130859375F,-0.028735351562F},{0.984130859375F,0.953369140625F,-0.028735351562F},{0.953369140625F,0.953369140625F,-0.028735351562F},{0.953369140625F,0.984130859375F,-0.028735351562F}},
-        {{1.028735351562F,0.984130859375F,0.984130859375F},{1.028735351562F,0.953369140625F,0.984130859375F},{1.028735351562F,0.953369140625F,0.953369140625F},{1.028735351562F,0.984130859375F,0.953369140625F}},
-        {{0.953369140625F,1.028735351562F,0.953369140625F},{0.953369140625F,1.028735351562F,0.984130859375F},{0.984130859375F,1.028735351562F,0.984130859375F},{0.984130859375F,1.028735351562F,0.953369140625F}},
-        {{0.953369140625F,0.984130859375F,1.028735351562F},{0.953369140625F,0.953369140625F,1.028735351562F},{0.984130859375F,0.953369140625F,1.028735351562F},{0.984130859375F,0.984130859375F,1.028735351562F}}
-    };
-    private static final float[][] CORNER_NORMALS = {{-1F,0F,0F},{0F,-1F,0F},{0F,0F,-1F},{-1F,0F,0F},{0F,-1F,0F},{0F,0F,1F},{-1F,0F,0F},{0F,1F,0F},{0F,0F,-1F},{-1F,0F,0F},{0F,1F,0F},{0F,0F,1F},{1F,0F,0F},{0F,-1F,0F},{0F,0F,-1F},{1F,0F,0F},{0F,-1F,0F},{0F,0F,1F},{1F,0F,0F},{0F,1F,0F},{0F,0F,-1F},{1F,0F,0F},{0F,1F,0F},{0F,0F,1F}};
+    // Three emissive caps per corner, with the same recess and opening as the baked model.
+    private static final float[][][] CORNER_VERTICES = new float[24][4][3];
+    private static final float[][] CORNER_NORMALS = new float[24][3];
     private static final float CORNER_U = 0.132812500000F;
     private static final float CORNER_V = 0.023437500000F;
     private static final RenderType[] PASSES = new RenderType[EnergyFlowPhase.FRAMES];
@@ -83,21 +58,42 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             FIRE_PASSES[i] = RenderType.entityTranslucentEmissive(new ResourceLocation(
                 "fornalhastech", "textures/block/fire_panel_" + i + ".png"));
         }
-        // The 24 recessed corner detail quads travel rigidly with their eight 3D cubes.
-        // Model-space shift is 1/64 per axis; renderer coordinates are block-normalized.
-        final float step = 1F / 1024F;
-        for (int face = 0; face < CORNER_VERTICES.length; face++) {
-            int corner = face / 3;
-            float dx = corner < 4 ? step : -step;
-            float dy = corner % 4 < 2 ? step : -step;
-            float dz = corner % 2 == 0 ? step : -step;
-            for (float[] point : CORNER_VERTICES[face]) {
-                point[0] += dx;
-                point[1] += dy;
-                point[2] += dz;
+        buildCornerQuads();
+    }
+
+    private static void buildCornerQuads() {
+        float edge = TechFurnaceBlock.CORNER_INSET;
+        float side = TechFurnaceBlock.CORNER_SIZE;
+        float depth = edge + side / 80F;
+        float low = edge + side * 3F / 8F;
+        float high = edge + side * 5F / 8F;
+        float[][][] nearCorner = {
+            {{depth,high,low},{depth,low,low},{depth,low,high},{depth,high,high}},
+            {{low,depth,high},{low,depth,low},{high,depth,low},{high,depth,high}},
+            {{high,high,depth},{high,low,depth},{low,low,depth},{low,high,depth}}
+        };
+        for (int corner = 0; corner < 8; corner++) {
+            boolean reverseWinding = (Integer.bitCount(corner) & 1) != 0;
+            for (int sideIndex = 0; sideIndex < 3; sideIndex++) {
+                int face = corner * 3 + sideIndex;
+                CORNER_NORMALS[face][sideIndex] = (corner & (4 >> sideIndex)) == 0 ? -1F : 1F;
+                for (int vertex = 0; vertex < 4; vertex++) {
+                    float[] original = nearCorner[sideIndex][reverseWinding ? 3 - vertex : vertex];
+                    for (int axis = 0; axis < 3; axis++) {
+                        float coordinate = original[axis] / 16F;
+                        CORNER_VERTICES[face][vertex][axis] =
+                            (corner & (4 >> axis)) == 0 ? coordinate : 1F - coordinate;
+                    }
+                }
             }
         }
     }
+
+    private static float casing(float coordinate) {
+        float inset = TechFurnaceBlock.CASING_INSET / 16F;
+        return inset + coordinate * (1F - 2F * inset);
+    }
+
     // Weak keys release clocks when the client unloads/replaces a block entity.
     private final Map<TechFurnaceEntity, EnergyFlowPhase> clocks = new WeakHashMap<>();
 
@@ -174,7 +170,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
         for (int i = 0; i < quad.length; i++) {
             float[] p = quad[i];
-            out.vertex(pose.pose(), p[0], p[1], p[2]).color(1F, 1F, 1F, 1F)
+            out.vertex(pose.pose(), casing(p[0]), casing(p[1]), casing(p[2])).color(1F, 1F, 1F, 1F)
                 .uv(FIRE_UV[i][0], FIRE_UV[i][1])
                 .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT)
                 .normal(pose.normal(), nx, ny, nz).endVertex();
@@ -186,7 +182,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             float[] n = NORMALS[face];
             for (int vertex = 0; vertex < 4; vertex++) {
                 float[] p = VERTICES[face][vertex];
-                out.vertex(pose.pose(), p[0], p[1], p[2]).color(r, g, b, alpha)
+                out.vertex(pose.pose(), casing(p[0]), casing(p[1]), casing(p[2])).color(r, g, b, alpha)
                     .uv(UV[vertex][0], (face + UV[vertex][1]) / 5F)
                     .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT)
                     .normal(pose.normal(), n[0], n[1], n[2]).endVertex();
