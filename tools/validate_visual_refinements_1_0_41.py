@@ -83,7 +83,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.40" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.41" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -231,6 +231,34 @@ assert "VISUAL_COLOR) == 0) return" in RENDERER
 assert "getTechnologyColor(state.getValue(TechFurnaceBlock.VISUAL_COLOR))" in CLIENT
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
+# Record the 1.0.40 pixels outside each dark metal panel, including their positions.
+# This keeps the silver, emissive channels, and recessed black contours intact.
+protected_face_hashes = {
+    "north": "870e8082894fb49d5c07210b8cca7613571de7c317e4c5d99d49f061b18b8e64",
+    "south": "fef396ab0ce9ffff1c8c146c19066064655da4f14d96a9cb0e3dcc4d3b406af9",
+    "east": "922b8f463232ec85cf048ccb3534b69a83000317601b1e9bf539ea7473e1c1a1",
+    "west": "ee77aae8fcc82997e1973b12e0d93d36d7d2643d3713aaf134ce6c0ca74351ef",
+    "up": "2897210394e26d95fbdc56e6c035bb944501e60924d87dcfbf316bafe66966cd",
+    "down": "89a81bf2e9323594d762bd0e91970c9dcd2599941906d61e3cac61b861cf0c71",
+}
+for face, expected in protected_face_hashes.items():
+    base_size, base_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}.png")
+    mask_size, mask_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}_emissive.png")
+    assert base_size == mask_size == (64, 64)
+    protected = bytearray()
+    plate_tones = set()
+    for rgba, mask in zip(base_pixels, mask_pixels):
+        rgb = rgba[:3]
+        dark_panel = (rgba[3] == 255 and mask[3] == 0
+                      and 20 <= min(rgb) <= max(rgb) <= 85 and max(rgb) - min(rgb) <= 8)
+        if dark_panel:
+            protected.extend(b"\0" * 4)
+            plate_tones.add(rgb)
+        else:
+            protected.extend(rgba)
+    assert hashlib.sha256(protected).hexdigest() == expected, ("protected face pixels", face)
+    assert len(plate_tones) >= 20, ("flat dark plate", face)
+
 # The empty appearance uses neutral copies on the five colorable faces only.
 # Each copy preserves all non-emissive pixels, while every emissive-mask pixel
 # is absolute black. Colored models continue to reference the approved bases.
@@ -294,4 +322,4 @@ fire_hashes = {
 for i, expected in fire_hashes.items():
     assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
 assert "FIRE_PASSES = new RenderType[5]" in RENDERER
-print("1.0.40 checks passed: corner size and relief, model bounds, coplanar faces, neutral masks, lighting, particles and animation resources.")
+print("1.0.41 checks passed: corner size and relief, model bounds, coplanar faces, neutral masks, lighting, particles and animation resources.")
