@@ -83,7 +83,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.38" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.39" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -121,7 +121,7 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert "PASSES = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 
-# Keep the model bounds and hitbox in sync and halve the exposed relief from 1.0.37.
+# Double the corner side length while keeping the 1.0.38 exterior planes.
 dimensions = {
     name: float(re.search(rf"\b{name}\s*=\s*([\d.]+)F;", BLOCK).group(1))
     for name in ("CASING_INSET", "CORNER_INSET", "CORNER_SIZE")
@@ -130,10 +130,14 @@ casing_inset = dimensions["CASING_INSET"]
 corner_inset = dimensions["CORNER_INSET"]
 corner_size = dimensions["CORNER_SIZE"]
 assert casing_inset == 0.75
-assert casing_inset - corner_inset == (0.75 - 0.0625) / 2
-assert corner_size == 1.96875
+assert casing_inset - corner_inset == 0.34375
+assert corner_size == 2 * 1.96875
+light_size = 0.4921875
+light_depth = 0.024609375
+assert f"CORNER_LIGHT_SIZE = {light_size}F;" in RENDERER
+assert f"CORNER_LIGHT_DEPTH = {light_depth}F;" in RENDERER
 
-# Preserve all eight full-size cubes and keep their details inside the same bounds.
+# Preserve the light openings and check the mirrored metal geometry.
 for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                                    ("tech_furnace_base_neutral_geometry.json", 28),
                                    ("tech_furnace_base.json", 28)):
@@ -159,6 +163,21 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                 body["from"][a] <= detail["from"][a] <= detail["to"][a] <= body["to"][a]
                 for a in range(3)
             ), ("detail outside corner", model_name, detail["name"])
+        caps = {next(iter(e["faces"])): e for e in groups[i] if e["name"].endswith("_cap")}
+        if model_name == "tech_furnace_base_animated.json":
+            assert not caps, "the renderer draws the light caps in the animated model"
+        else:
+            assert len(caps) == 3
+            for axis, (bit, near_face, far_face) in enumerate(((4, "west", "east"),
+                                                              (2, "down", "up"),
+                                                              (1, "north", "south"))):
+                far = bool(i & bit)
+                cap = caps[far_face if far else near_face]
+                depth = 16 - corner_inset - light_depth if far else corner_inset + light_depth
+                assert all(abs(cap[bound][axis] - depth) < 1e-8 for bound in ("from", "to"))
+                for tangent in (a for a in range(3) if a != axis):
+                    assert cap["to"][tangent] - cap["from"][tangent] == light_size
+                    assert cap["to"][tangent] + cap["from"][tangent] == body["to"][tangent] + body["from"][tangent]
     shell = [e for e in model["elements"] if not e["name"].startswith("vertex126_")]
     assert all(0.63 < value < 15.37 for e in shell for edge in ("from", "to") for value in e[edge])
 assert "TechFurnaceBlock.CORNER_INSET" in RENDERER
@@ -273,4 +292,4 @@ fire_hashes = {
 for i, expected in fire_hashes.items():
     assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
 assert "FIRE_PASSES = new RenderType[5]" in RENDERER
-print("1.0.38 checks passed: model bounds, full-size corner cubes, coplanar faces, neutral masks, lighting, particles and animation resources.")
+print("1.0.39 checks passed: model bounds, full-size corner cubes, coplanar faces, neutral masks, lighting, particles and animation resources.")

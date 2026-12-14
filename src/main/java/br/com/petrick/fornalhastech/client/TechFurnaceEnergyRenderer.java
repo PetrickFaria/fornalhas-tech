@@ -36,6 +36,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     // Three emissive caps per corner, with the same recess and opening as the baked model.
     private static final float[][][] CORNER_VERTICES = new float[24][4][3];
     private static final float[][] CORNER_NORMALS = new float[24][3];
+    private static final float CORNER_LIGHT_SIZE = 0.4921875F;
+    private static final float CORNER_LIGHT_DEPTH = 0.024609375F;
     private static final float CORNER_U = 0.132812500000F;
     private static final float CORNER_V = 0.023437500000F;
     private static final RenderType[] PASSES = new RenderType[EnergyFlowPhase.FRAMES];
@@ -63,10 +65,10 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
 
     private static void buildCornerQuads() {
         float edge = TechFurnaceBlock.CORNER_INSET;
-        float side = TechFurnaceBlock.CORNER_SIZE;
-        float depth = edge + side / 80F;
-        float low = edge + side * 3F / 8F;
-        float high = edge + side * 5F / 8F;
+        float center = edge + TechFurnaceBlock.CORNER_SIZE / 2F;
+        float depth = edge + CORNER_LIGHT_DEPTH;
+        float low = center - CORNER_LIGHT_SIZE / 2F;
+        float high = center + CORNER_LIGHT_SIZE / 2F;
         float[][][] nearCorner = {
             {{depth,high,low},{depth,low,low},{depth,low,high},{depth,high,high}},
             {{low,depth,high},{low,depth,low},{high,depth,low},{high,depth,high}},
