@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "nEn",
+    "nGn",
+    "nnn"
+  ],
+  "key": {
+    "n": "minecraft:iron_nugget",
+    "E": "minecraft:emerald_block",
+    "G": "fornalhastech:core_gold"
+  },
+  "result": {
+    "id": "fornalhastech:core_emerald"
+  }
+}

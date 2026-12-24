@@ -6,6 +6,7 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.RandomSource;
 
 /** Reuses vanilla flame behavior and sprite animation at 75% of its usual size. */
 public final class TechFlameParticleProvider implements ParticleProvider<SimpleParticleType> {
@@ -18,8 +19,8 @@ public final class TechFlameParticleProvider implements ParticleProvider<SimpleP
     @Override
     public Particle createParticle(SimpleParticleType type, ClientLevel level,
                                    double x, double y, double z,
-                                   double xSpeed, double ySpeed, double zSpeed) {
-        Particle particle = vanilla.createParticle(type, level, x, y, z, xSpeed, ySpeed, zSpeed);
+                                   double xSpeed, double ySpeed, double zSpeed, RandomSource random) {
+        Particle particle = vanilla.createParticle(type, level, x, y, z, xSpeed, ySpeed, zSpeed, random);
         if (particle != null) particle.scale(0.75F);
         return particle;
     }

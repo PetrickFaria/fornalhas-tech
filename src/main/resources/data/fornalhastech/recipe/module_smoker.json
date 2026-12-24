@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "iri",
+    "rSr",
+    "iri"
+  ],
+  "key": {
+    "i": "minecraft:iron_ingot",
+    "r": "minecraft:redstone",
+    "S": "minecraft:smoker"
+  },
+  "result": {
+    "id": "fornalhastech:module_smoker"
+  }
+}

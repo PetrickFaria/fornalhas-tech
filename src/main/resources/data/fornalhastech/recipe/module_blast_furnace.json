@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "iri",
+    "rBr",
+    "iri"
+  ],
+  "key": {
+    "i": "minecraft:iron_ingot",
+    "r": "minecraft:redstone",
+    "B": "minecraft:blast_furnace"
+  },
+  "result": {
+    "id": "fornalhastech:module_blast_furnace"
+  }
+}

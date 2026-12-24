@@ -5,18 +5,17 @@ import br.com.petrick.fornalhastech.registry.ModMenus;
 import br.com.petrick.fornalhastech.registry.ModBlocks;
 import br.com.petrick.fornalhastech.block.TechFurnaceBlock;
 import br.com.petrick.fornalhastech.registry.ModParticles;
-import net.minecraft.client.gui.screens.MenuScreens;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.client.event.RegisterColorHandlersEvent;
-import net.minecraftforge.client.event.RegisterParticleProvidersEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
+import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 
-@Mod.EventBusSubscriber(modid = FornalhasTech.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+@EventBusSubscriber(modid = FornalhasTech.MODID, value = Dist.CLIENT)
 public class ClientEvents {
     @SubscribeEvent
-    public static void registerRenderers(net.minecraftforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
+    public static void registerRenderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(br.com.petrick.fornalhastech.registry.ModBlockEntities.TECH_FURNACE.get(),
                 TechFurnaceEnergyRenderer::new);
     }
@@ -31,12 +30,12 @@ public class ClientEvents {
 
     @SubscribeEvent
     public static void registerParticleProviders(RegisterParticleProvidersEvent event) {
-        event.register(ModParticles.TECH_FLAME.get(), TechFlameParticleProvider::new);
+        event.registerSpriteSet(ModParticles.TECH_FLAME.get(), TechFlameParticleProvider::new);
     }
 
     @SubscribeEvent
-    public static void clientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> MenuScreens.register(ModMenus.TECH_FURNACE.get(), TechFurnaceScreen::new));
+    public static void registerMenuScreens(RegisterMenuScreensEvent event) {
+        event.register(ModMenus.TECH_FURNACE.get(), TechFurnaceScreen::new);
     }
 }
 

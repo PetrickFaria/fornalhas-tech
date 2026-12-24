@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "iri",
+    "rRr",
+    "iri"
+  ],
+  "key": {
+    "i": "minecraft:iron_ingot",
+    "r": "minecraft:redstone",
+    "R": "minecraft:redstone_block"
+  },
+  "result": {
+    "id": "fornalhastech:core_base"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "isi",
+    "ifi",
+    "ici"
+  ],
+  "key": {
+    "i": "minecraft:iron_ingot",
+    "s": "minecraft:redstone_block",
+    "f": "minecraft:furnace",
+    "c": "minecraft:coal"
+  },
+  "result": {
+    "id": "fornalhastech:tech_furnace"
+  }
+}

@@ -21,20 +21,20 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkHooks;
-import net.minecraft.network.chat.Component;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 public class TechFurnaceBlock extends BaseEntityBlock {
- public static final DirectionProperty FACING=BlockStateProperties.HORIZONTAL_FACING;
+ public static final EnumProperty<Direction> FACING=BlockStateProperties.HORIZONTAL_FACING;
  public static final BooleanProperty LIT=BlockStateProperties.LIT;
  public static final BooleanProperty CORE=BooleanProperty.create("core");
  public static final BooleanProperty COOKING=BooleanProperty.create("cooking");
@@ -43,6 +43,9 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  public static final float CASING_INSET = 0.75F;
  public static final float CORNER_INSET = 0.40625F;
  public static final float CORNER_SIZE = 3.54375F;
+ public static final MapCodec<TechFurnaceBlock> CODEC = simpleCodec(TechFurnaceBlock::new);
+ @Override protected MapCodec<TechFurnaceBlock> codec() { return CODEC; }
+
  private static final VoxelShape CASING_SHAPE = createCasingShape();
 
  private static VoxelShape createCasingShape() {
@@ -87,10 +90,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
   if (state.getValue(MODE) == 0 && state.getValue(LIT)) spawnVanillaFurnaceParticles(state, level, pos, random);
   if (state.getValue(VISUAL_COLOR) == 0 || !state.getValue(COOKING) || random.nextFloat() >= 0.7875F) return;
   int color = getTechnologyColor(state.getValue(VISUAL_COLOR));
-  float red = ((color >> 16) & 255) / 255F;
-  float green = ((color >> 8) & 255) / 255F;
-  float blue = (color & 255) / 255F;
-  DustParticleOptions particle = new DustParticleOptions(new com.mojang.math.Vector3f(red, green, blue), 0.55F);
+  DustParticleOptions particle = new DustParticleOptions(color, 0.55F);
   double x = pos.getX() + 0.28 + random.nextDouble() * 0.44;
   double y = pos.getY() + 0.96 + random.nextDouble() * 0.12;
   double z = pos.getZ() + 0.28 + random.nextDouble() * 0.44;
@@ -120,23 +120,39 @@ public class TechFurnaceBlock extends BaseEntityBlock {
   return state.getValue(COOKING) ? 15 : 0;
  }
  @Override public boolean hasAnalogOutputSignal(BlockState state) { return true; }
- @Override public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) {
+ @Override public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos, Direction direction) {
   BlockEntity blockEntity = level.getBlockEntity(pos);
   return blockEntity instanceof Container container
       ? AbstractContainerMenu.getRedstoneSignalFromContainer(container) : 0;
  }
  @Nullable @Override public BlockEntity newBlockEntity(BlockPos p,BlockState s){return new TechFurnaceEntity(p,s);}
- @Nullable @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level,BlockState state,BlockEntityType<T> type){return level.isClientSide?null:createTickerHelper(type,ModBlockEntities.TECH_FURNACE.get(),TechFurnaceEntity::tick);}
- @Override public InteractionResult use(BlockState s,Level l,BlockPos p,Player player,InteractionHand h,BlockHitResult hit){
-  if(player.isShiftKeyDown() && !l.isClientSide && l.getBlockEntity(p) instanceof TechFurnaceEntity te){
-   net.minecraft.world.item.ItemStack held=player.getItemInHand(h);
-   if(te.installModule(held)) return InteractionResult.CONSUME;
-   if(held.isEmpty()) { net.minecraft.world.item.ItemStack module=te.removeModule(); if(!module.isEmpty()){ if(!player.getInventory().add(module)) net.minecraft.world.level.block.Block.popResource(l,p,module); return InteractionResult.CONSUME; } }
-  }
-  if(!l.isClientSide&&player instanceof ServerPlayer sp){BlockEntity be=l.getBlockEntity(p);if(be instanceof TechFurnaceEntity)NetworkHooks.openScreen(sp,(TechFurnaceEntity)be,p);}return InteractionResult.sidedSuccess(l.isClientSide);
+ @Nullable @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level,BlockState state,BlockEntityType<T> type){return level.isClientSide()?null:createTickerHelper(type,ModBlockEntities.TECH_FURNACE.get(),TechFurnaceEntity::tick);}
+
+ @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+         Player player, InteractionHand hand, BlockHitResult hit) {
+  return interact(stack, level, pos, player);
  }
- @Override public void onRemove(BlockState s,Level l,BlockPos p,BlockState ns,boolean moving){if(!s.is(ns.getBlock())){BlockEntity be=l.getBlockEntity(p);if(be instanceof TechFurnaceEntity te)te.dropContents();super.onRemove(s,l,p,ns,moving);}else super.onRemove(s,l,p,ns,moving);}
+
+ @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+         Player player, BlockHitResult hit) {
+  return interact(ItemStack.EMPTY, level, pos, player);
+ }
+
+ private InteractionResult interact(ItemStack held, Level level, BlockPos pos, Player player) {
+  if (player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof TechFurnaceEntity furnace) {
+   if (player.isShiftKeyDown()) {
+    if (furnace.installModule(held)) return InteractionResult.CONSUME;
+    if (held.isEmpty()) {
+     ItemStack removed = furnace.removeModule();
+     if (!removed.isEmpty()) {
+      if (!player.getInventory().add(removed)) popResource(level, pos, removed);
+      return InteractionResult.CONSUME;
+     }
+    }
+   }
+   serverPlayer.openMenu(furnace);
+   return InteractionResult.CONSUME;
+  }
+  return InteractionResult.SUCCESS;
+ }
 }
-
-
-

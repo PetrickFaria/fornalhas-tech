@@ -6,19 +6,26 @@ import br.com.petrick.fornalhastech.registry.ModItems;
 import br.com.petrick.fornalhastech.registry.ModMenus;
 import br.com.petrick.fornalhastech.registry.ModParticles;
 import br.com.petrick.fornalhastech.network.ModNetwork;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 
 @Mod(FornalhasTech.MODID)
 public class FornalhasTech {
     public static final String MODID = "fornalhastech";
-    public FornalhasTech() {
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+    public FornalhasTech(IEventBus bus) {
         ModBlocks.BLOCKS.register(bus); ModItems.ITEMS.register(bus);
         ModBlockEntities.TYPES.register(bus); ModMenus.TYPES.register(bus);
         ModParticles.TYPES.register(bus);
-        ModNetwork.register();
+        bus.addListener(ModNetwork::register);
+        bus.addListener(ModItems::populateCreativeTabs);
+        bus.addListener(FornalhasTech::registerCapabilities);
+    }
+
+    private static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        event.registerBlockEntity(Capabilities.Item.BLOCK, ModBlockEntities.TECH_FURNACE.get(),
+                (furnace, side) -> furnace.itemHandler());
     }
 }
 

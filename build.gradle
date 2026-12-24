@@ -1,9 +1,83 @@
-plugins { id 'eclipse'; id 'idea'; id 'maven-publish'; id 'net.minecraftforge.gradle' version '[5.1,5.2)' }
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.151'
+}
+
 group = 'br.com.petrick'
-version = project.property('mod_version')
-base { archivesName = 'fornalhas-tech' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-minecraft { mappings channel: 'official', version: '1.19.2'; runs { client { workingDirectory project.file('run'); property 'forge.logging.level','info'; mods { fornalhastech { source sourceSets.main } } }; server { workingDirectory project.file('run'); property 'forge.logging.level','info'; mods { fornalhastech { source sourceSets.main } } } } }
-repositories { mavenCentral() }
-dependencies { minecraft 'net.minecraftforge:forge:1.19.2-43.5.0' }
-processResources { inputs.property 'version', project.version; filesMatching('META-INF/mods.toml') { expand 'version': project.version } }
+version = mod_version
+base.archivesName = 'fornalhas-tech'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = neo_version
+    runs {
+        client {
+            client()
+            gameDirectory = file('run/client')
+        }
+        server {
+            server()
+            gameDirectory = file('run/server')
+            programArgument '--nogui'
+        }
+    }
+    mods {
+        fornalhastech { sourceSet sourceSets.main }
+    }
+    unitTest {
+        enable()
+        testedMod = mods.fornalhastech
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    def metadata = [version: project.version, minecraft_version: minecraft_version, neo_version: neo_version]
+    inputs.properties metadata
+    filesMatching('META-INF/neoforge.mods.toml') { expand metadata }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation "net.neoforged:testframework:${neo_version}"
+}
+
+test {
+    useJUnitPlatform()
+    systemProperty 'java.io.tmpdir', layout.buildDirectory.dir('test-tmp').get().asFile.absolutePath
+    doFirst { layout.buildDirectory.dir('test-tmp').get().asFile.mkdirs() }
+}
+
+// The JUnit server reads mod datapacks from the classpath and needs no client assets.
+def headlessAssets = layout.buildDirectory.dir('headless-assets')
+def prepareHeadlessAssets = tasks.register('prepareHeadlessAssets') {
+    outputs.dir(headlessAssets)
+    doLast {
+        def root = headlessAssets.get().asFile
+        new File(root, 'indexes').mkdirs()
+        new File(root, 'indexes/test.json').text = '{"objects":{}}\n'
+        def props = new Properties()
+        props.setProperty('assets_root', root.absolutePath)
+        props.setProperty('asset_index', 'test')
+        new File(root, 'assets.properties').withOutputStream { props.store(it, null) }
+    }
+}
+
+tasks.named('prepareNeoForgeTestFiles') {
+    dependsOn prepareHeadlessAssets
+    assetProperties.set(headlessAssets.map { it.file('assets.properties') })
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

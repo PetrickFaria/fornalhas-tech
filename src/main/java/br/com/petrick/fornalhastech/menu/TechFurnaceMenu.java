@@ -4,7 +4,10 @@ import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
 import br.com.petrick.fornalhastech.registry.ModItems;
 import br.com.petrick.fornalhastech.registry.ModMenus;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -16,7 +19,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.ForgeHooks;
 import static br.com.petrick.fornalhastech.menu.TechFurnaceLayout.*;
 
 public class TechFurnaceMenu extends AbstractContainerMenu {
@@ -30,7 +32,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private int syncedColor;
     private int syncedTier;
 
-    public TechFurnaceMenu(int id, Inventory inventory, FriendlyByteBuf data) {
+    public TechFurnaceMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
         this(id, inventory, data.readBlockPos());
     }
 
@@ -39,14 +41,14 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     }
 
     private static Container find(Inventory inventory, BlockPos pos) {
-        BlockEntity entity = inventory.player.level.getBlockEntity(pos);
+        BlockEntity entity = inventory.player.level().getBlockEntity(pos);
         return entity instanceof TechFurnaceEntity ? (TechFurnaceEntity) entity : new SimpleContainer(6);
     }
 
     public TechFurnaceMenu(int id, Inventory inventory, Container container, BlockPos pos) {
         super(ModMenus.TECH_FURNACE.get(), id);
         this.furnace = container;
-        this.level = inventory.player.level;
+        this.level = inventory.player.level();
         this.pos = pos;
 
         // Centered processing area and three equally spaced special slots.
@@ -55,7 +57,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         });
         addSlot(new Slot(container, 1, INPUT_X, FUEL_Y) {
             @Override public boolean mayPlace(ItemStack stack) {
-                return ForgeHooks.getBurnTime(stack, RecipeType.SMELTING) > 0;
+                return stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0;
             }
         });
         addSlot(new Slot(container, 2, OUTPUT_X, OUTPUT_Y) {
@@ -90,7 +92,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private DataSlot dataSlot(int index) {
         return new DataSlot() {
             @Override public int get() {
-                if (level.isClientSide) {
+                if (level.isClientSide()) {
                     return switch (index) {
                         case 0 -> syncedCook;
                         case 1 -> syncedCookTotal;
@@ -162,17 +164,15 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
 
     @Override public boolean stillValid(Player player) { return furnace.stillValid(player); }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
     private boolean isProcessable(ItemStack stack) {
-        if (stack.isEmpty() || isComponent(stack)) return false;
-        RecipeType type = furnace.getItem(4).is(ModItems.MODULE_BLAST_FURNACE.get()) ? RecipeType.BLASTING
+        if (stack.isEmpty() || isComponent(stack) || !(level instanceof ServerLevel server)) return false;
+        RecipeType<? extends AbstractCookingRecipe> type =
+                furnace.getItem(4).is(ModItems.MODULE_BLAST_FURNACE.get()) ? RecipeType.BLASTING
                 : furnace.getItem(4).is(ModItems.MODULE_SMOKER.get()) ? RecipeType.SMOKING : RecipeType.SMELTING;
-        SimpleContainer candidate = new SimpleContainer(6);
-        candidate.setItem(0, stack);
-        return level.getRecipeManager().getRecipeFor(type, candidate, level).isPresent();
+        return server.recipeAccess().getRecipeFor(type, new SingleRecipeInput(stack), server).isPresent();
     }
 
-    private boolean isFuel(ItemStack stack) { return ForgeHooks.getBurnTime(stack, RecipeType.SMELTING) > 0; }
+    private boolean isFuel(ItemStack stack) { return stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0; }
 
     @Override public ItemStack quickMoveStack(Player player, int index) {
         if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;

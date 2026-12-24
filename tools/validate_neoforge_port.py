@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Validates inset furnace geometry, neutral accents, and retained visual effects."""
+import hashlib
+import json
+import re
+import struct
+import zlib
+from collections import defaultdict
+from itertools import combinations, product
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "src/main/resources/assets/fornalhastech"
+JAVA = ROOT / "src/main/java/br/com/petrick/fornalhastech"
+BLOCK = (JAVA / "block/TechFurnaceBlock.java").read_text()
+BLOCKS = (JAVA / "registry/ModBlocks.java").read_text()
+LIGHT = (JAVA / "block/FurnaceLightLevel.java").read_text()
+ENTITY = (JAVA / "blockentity/TechFurnaceEntity.java").read_text()
+PHASE = (JAVA / "client/EnergyFlowPhase.java").read_text()
+RENDERER = (JAVA / "client/TechFurnaceEnergyRenderer.java").read_text()
+PARTICLES = (JAVA / "registry/ModParticles.java").read_text()
+PROVIDER = (JAVA / "client/TechFlameParticleProvider.java").read_text()
+CLIENT = (JAVA / "client/ClientEvents.java").read_text()
+CUSTOM_GUI = (JAVA / "client/TechFurnaceCustomizationScreen.java").read_text()
+
+def png_info(path):
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
+    length = struct.unpack(">I", data[8:12])[0]
+    assert data[12:16] == b"IHDR" and length == 13, path
+    width, height, depth, color = struct.unpack(">IIBB", data[16:26])
+    return width, height, depth, color
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def rgba_png(path):
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
+    offset = 8
+    compressed = bytearray()
+    while offset < len(data):
+        length = struct.unpack(">I", data[offset:offset + 4])[0]
+        kind = data[offset + 4:offset + 8]
+        chunk = data[offset + 8:offset + 8 + length]
+        offset += length + 12
+        if kind == b"IHDR":
+            width, height, depth, color_type, compression, filtering, interlace = struct.unpack(">IIBBBBB", chunk)
+            assert depth == 8 and color_type == 6 and compression == 0 and filtering == 0 and interlace == 0, path
+        elif kind == b"IDAT":
+            compressed.extend(chunk)
+        elif kind == b"IEND":
+            break
+    raw = zlib.decompress(compressed)
+    stride = width * 4
+    rows = []
+    prior = bytearray(stride)
+    pos = 0
+    for _ in range(height):
+        filter_type = raw[pos]
+        pos += 1
+        scan = bytearray(raw[pos:pos + stride])
+        pos += stride
+        for i in range(stride):
+            left = scan[i - 4] if i >= 4 else 0
+            up = prior[i]
+            upper_left = prior[i - 4] if i >= 4 else 0
+            if filter_type == 1:
+                scan[i] = (scan[i] + left) & 255
+            elif filter_type == 2:
+                scan[i] = (scan[i] + up) & 255
+            elif filter_type == 3:
+                scan[i] = (scan[i] + ((left + up) >> 1)) & 255
+            elif filter_type == 4:
+                p = left + up - upper_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - upper_left)
+                predictor = left if pa <= pb and pa <= pc else up if pb <= pc else upper_left
+                scan[i] = (scan[i] + predictor) & 255
+            else:
+                assert filter_type == 0, (path, filter_type)
+        rows.append(scan)
+        prior = scan
+    pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
+    return (width, height), pixels
+
+assert "mod_version=1.0.42" in (ROOT / "gradle.properties").read_text()
+assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
+
+# Sixteen steps, retaining the seven prior images exactly and distributing
+# nine interpolants in the highest-difference intervals without changing cycle time.
+assert "public static final int FRAMES = 16;" in PHASE
+expected_order = [0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15]
+assert "FRAME_ORDER = {" + ", ".join(map(str, expected_order)) + "}" in PHASE
+assert "IDLE_CYCLE_TICKS = 60.0" in PHASE and "ACTIVE_CYCLE_TICKS = 20.0" in PHASE
+assert "phase - phaseFrame" in RENDERER
+old_hashes = {
+    0: "a3dc7789660a702b0e7ca808a228585f20c76e7b2ed907d91ae2c7b6bdc08c20",
+    1: "dbf2f574ec3149447be15f6537401108a6b962b68458534bb615e92ad82f80ce",
+    2: "71ab9980e5297dd0a09ec6aa14955984cfc5981497edb87020a1318d1c706cbc",
+    3: "617f90583b46ecca4bad5eaf42f13504b2ddeae2a573c3492261d54f7a74fc25",
+    4: "ce9ef97be5292342f8a1e8491b6f16c787ecc968dae6cd8d03e2b218573853b5",
+    5: "3f9cd3c41f6e4ef00b69eb3a230b2e4452ef7f342b7f0627589511b9d0e59d1d",
+    6: "7749bcc1fb68174d5aea9840011478d36fd1106c3c5b2a5d41564bc389245f19",
+}
+new_hashes = {
+    7: "19a871b8ca6da4ce216001f56f547099e394efdb8bc1606ac12556940077d259",
+    8: "1c79feb0e9181b665135165133a194e84e45f37741468bb1e2bfd051593e5434",
+    9: "b3d691245c6058d327c6ecaee6e6fb303f934f05a8f93c90a965cc284a4ce92e",
+    10: "3115ba05e7dd00e308b39201f4d47369c4cae5d5c072b31de862572b27615cea",
+    11: "23ee437c91ca2f282f2a51f7b4fdef9a78a68830a087f33be0e9bbf852716c6b",
+    12: "eb5f68274ac49867dbcfb823c0c759249fbcfc4f8dfdd6bc7e57faa5e52d7ab0",
+    13: "2b1feb15e2d260e2bbc4489e0f8ea2c2f50caf905a6ecfa392e0cc8e0beded2c",
+    14: "f6dcd0a1ef04064848019c137066ffea1b78aba05c0edf76884d6dbe46b2a2fe",
+    15: "109c77de63888026f7629052115e2d6bf26f134af6e4d37b1aa0625482e7f77c",
+}
+for i, expected in {**old_hashes, **new_hashes}.items():
+    image = ASSETS / f"textures/block/energy_flow_{i}.png"
+    assert sha(image) == expected, (i, sha(image))
+    assert png_info(image) == (64, 320, 8, 6), (i, png_info(image))
+    meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
+    assert meta == {"texture": {"blur": False, "clamp": True}}
+assert "PASSES = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
+
+# Reduce the corner side length by 10% while keeping the 1.0.39 exterior planes.
+dimensions = {
+    name: float(re.search(rf"\b{name}\s*=\s*([\d.]+)F;", BLOCK).group(1))
+    for name in ("CASING_INSET", "CORNER_INSET", "CORNER_SIZE")
+}
+casing_inset = dimensions["CASING_INSET"]
+corner_inset = dimensions["CORNER_INSET"]
+corner_size = dimensions["CORNER_SIZE"]
+assert casing_inset == 0.75
+assert casing_inset - corner_inset == 0.34375
+assert abs(corner_size - 0.9 * 3.9375) < 1e-9
+light_size = 0.4921875
+light_depth = 0.024609375
+assert f"CORNER_LIGHT_SIZE = {light_size}F;" in RENDERER
+assert f"CORNER_LIGHT_DEPTH = {light_depth}F;" in RENDERER
+
+# Preserve the light openings and check the mirrored metal geometry.
+for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
+                                   ("tech_furnace_base_neutral_geometry.json", 28),
+                                   ("tech_furnace_base.json", 28)):
+    model = json.loads((ASSETS / f"models/block/{model_name}").read_text())
+    groups = {i: [] for i in range(8)}
+    for element in model["elements"]:
+        name = element.get("name", "")
+        if name.startswith("vertex126_"):
+            groups[int(name.split("_", 2)[1])].append(element)
+    assert all(len(groups[i]) == expected_parts for i in range(8))
+    for i in range(8):
+        body = next(e for e in groups[i] if e["name"] == f"vertex126_{i}_body")
+        far_inset = 16 - corner_inset - corner_size
+        expected_min = [far_inset if i & bit else corner_inset for bit in (4, 2, 1)]
+        assert all(abs(actual - expected) < 1e-9 for actual, expected in zip(body["from"], expected_min))
+        assert all(abs(end - start - corner_size) < 1e-9 for start, end in zip(body["from"], body["to"]))
+        assert all(
+            body["from"][axis] < 16 - casing_inset and body["to"][axis] > casing_inset
+            for axis in range(3)
+        ), ("detached corner", model_name, i)
+        for detail in groups[i]:
+            assert all(
+                body["from"][a] <= detail["from"][a] <= detail["to"][a] <= body["to"][a]
+                for a in range(3)
+            ), ("detail outside corner", model_name, detail["name"])
+        caps = {next(iter(e["faces"])): e for e in groups[i] if e["name"].endswith("_cap")}
+        if model_name == "tech_furnace_base_animated.json":
+            assert not caps, "the renderer draws the light caps in the animated model"
+        else:
+            assert len(caps) == 3
+            for axis, (bit, near_face, far_face) in enumerate(((4, "west", "east"),
+                                                              (2, "down", "up"),
+                                                              (1, "north", "south"))):
+                far = bool(i & bit)
+                cap = caps[far_face if far else near_face]
+                depth = 16 - corner_inset - light_depth if far else corner_inset + light_depth
+                assert all(abs(cap[bound][axis] - depth) < 1e-8 for bound in ("from", "to"))
+                for tangent in (a for a in range(3) if a != axis):
+                    assert abs(cap["to"][tangent] - cap["from"][tangent] - light_size) < 1e-9
+                    cap_center = (cap["to"][tangent] + cap["from"][tangent]) / 2
+                    face_center = (body["to"][tangent] + body["from"][tangent]) / 2
+                    assert abs(cap_center - face_center) < 1e-9
+    shell = [e for e in model["elements"] if not e["name"].startswith("vertex126_")]
+    assert all(0.63 < value < 15.37 for e in shell for edge in ("from", "to") for value in e[edge])
+assert "TechFurnaceBlock.CORNER_INSET" in RENDERER
+assert "TechFurnaceBlock.CORNER_SIZE" in RENDERER
+assert "TechFurnaceBlock.CASING_INSET" in RENDERER
+
+# The model-space bounds survive all four Y rotations and guarantee clearance
+# against both an adjacent full block and another copy of the furnace.
+assert json.loads((ASSETS / "models/item/tech_furnace.json").read_text())["parent"] == (
+    "fornalhastech:block/tech_furnace_base"
+)
+directions = {
+    "west": (0, "from"), "east": (0, "to"), "down": (1, "from"),
+    "up": (1, "to"), "north": (2, "from"), "south": (2, "to"),
+}
+for model_path in (ASSETS / "models/block").glob("tech_furnace*.json"):
+    planes = defaultdict(list)
+    for e in json.loads(model_path.read_text()).get("elements", []):
+        assert "rotation" not in e, (model_path.name, e)
+        for x, y, z in product(*zip(e["from"], e["to"])):
+            for rotated_x, rotated_z in ((x, z), (16 - z, x), (16 - x, 16 - z), (z, 16 - x)):
+                assert all(0 <= value <= 16 for value in (rotated_x, y, rotated_z)), (model_path.name, e)
+        for face in e["faces"]:
+            axis, edge = directions[face]
+            u, v = [i for i in range(3) if i != axis]
+            planes[face, e[edge][axis]].append((e["from"][u], e["from"][v], e["to"][u], e["to"][v]))
+    for plane, rectangles in planes.items():
+        for (left, bottom, right, top), (x0, y0, x1, y1) in combinations(rectangles, 2):
+            assert min(right, x1) <= max(left, x0) or min(top, y1) <= max(bottom, y0), (
+                "coplanar faces", model_path.name, plane
+            )
+
+# Light emission follows VISUAL_COLOR, not CORE; state changes are synchronized
+# with setBlock flags 3 and the selection is persisted in the block entity NBT.
+assert re.search(r"FurnaceLightLevel\.get\(\s*\w+\.getValue\(TechFurnaceBlock\.VISUAL_COLOR\)", BLOCKS)
+assert "public static int get(int visualColor, boolean burning)" in LIGHT
+assert "boolean coloredAppearance = visualColor > 0" in LIGHT
+assert "TechFurnaceBlock.VISUAL_COLOR, furnace.effectiveVisualColor()" in ENTITY
+assert "TechFurnaceBlock.VISUAL_COLOR, effectiveVisualColor()" in ENTITY
+assert "level.setBlock(worldPosition, next, 3)" in ENTITY
+assert 'output.putInt("Color", color)' in ENTITY and 'input.getIntOr("Color", 0)' in ENTITY
+assert "color = value" in ENTITY and "effectiveVisualColor()" in ENTITY
+assert "int speed = SPEED[furnace.coreTier()]" in ENTITY
+
+# Empty appearance is pure black, bypasses emissive overlays and emits no redstone dust.
+assert "default -> 0xFF000000" in BLOCK
+assert "VISUAL_COLOR) == 0 || !state.getValue(COOKING)" in BLOCK
+assert "colorIndex == 0) return" in RENDERER
+assert "getTechnologyColor(state.getValue(TechFurnaceBlock.VISUAL_COLOR))" in CLIENT
+assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
+
+# Record the 1.0.40 pixels outside each dark metal panel, including their positions.
+# This keeps the silver, emissive channels, and recessed black contours intact.
+protected_face_hashes = {
+    "north": "870e8082894fb49d5c07210b8cca7613571de7c317e4c5d99d49f061b18b8e64",
+    "south": "fef396ab0ce9ffff1c8c146c19066064655da4f14d96a9cb0e3dcc4d3b406af9",
+    "east": "922b8f463232ec85cf048ccb3534b69a83000317601b1e9bf539ea7473e1c1a1",
+    "west": "ee77aae8fcc82997e1973b12e0d93d36d7d2643d3713aaf134ce6c0ca74351ef",
+    "up": "2897210394e26d95fbdc56e6c035bb944501e60924d87dcfbf316bafe66966cd",
+    "down": "89a81bf2e9323594d762bd0e91970c9dcd2599941906d61e3cac61b861cf0c71",
+}
+for face, expected in protected_face_hashes.items():
+    base_size, base_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}.png")
+    mask_size, mask_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}_emissive.png")
+    assert base_size == mask_size == (64, 64)
+    protected = bytearray()
+    plate_tones = set()
+    for rgba, mask in zip(base_pixels, mask_pixels):
+        rgb = rgba[:3]
+        dark_panel = (rgba[3] == 255 and mask[3] == 0
+                      and 20 <= min(rgb) <= max(rgb) <= 85 and max(rgb) - min(rgb) <= 8)
+        if dark_panel:
+            protected.extend(b"\0" * 4)
+            plate_tones.add(rgb)
+        else:
+            protected.extend(rgba)
+    assert hashlib.sha256(protected).hexdigest() == expected, ("protected face pixels", face)
+    assert len(plate_tones) >= 20, ("flat dark plate", face)
+
+# The empty appearance uses neutral copies on the five colorable faces only.
+# Each copy preserves all non-emissive pixels, while every emissive-mask pixel
+# is absolute black. Colored models continue to reference the approved bases.
+neutral_model = json.loads((ASSETS / "models/block/tech_furnace_base_neutral.json").read_text())
+neutral_geometry = json.loads((ASSETS / "models/block/tech_furnace_base_neutral_geometry.json").read_text())
+colored_model = json.loads((ASSETS / "models/block/tech_furnace_base.json").read_text())
+animated_model = json.loads((ASSETS / "models/block/tech_furnace_base_animated.json").read_text())
+for face in ("north", "south", "west", "east", "up"):
+    base_path = ASSETS / f"textures/block/tech_base_flat_{face}.png"
+    mask_path = ASSETS / f"textures/block/tech_base_flat_{face}_emissive.png"
+    neutral_path = ASSETS / f"textures/block/tech_base_flat_{face}_neutral.png"
+    base_size, base_pixels = rgba_png(base_path)
+    mask_size, mask_pixels = rgba_png(mask_path)
+    neutral_size, neutral_pixels = rgba_png(neutral_path)
+    assert neutral_model["textures"][face] == f"fornalhastech:block/tech_base_flat_{face}_neutral"
+    assert colored_model["textures"][face] == f"fornalhastech:block/tech_base_flat_{face}"
+    assert animated_model["textures"][face] == f"fornalhastech:block/tech_base_flat_{face}"
+    assert base_size == mask_size == neutral_size == (64, 64)
+    for base_pixel, mask_pixel, neutral_pixel in zip(base_pixels, mask_pixels, neutral_pixels):
+        if mask_pixel[3] > 0:
+            assert neutral_pixel[:3] == (0, 0, 0) and neutral_pixel[3] == base_pixel[3]
+        else:
+            assert neutral_pixel == base_pixel
+down_size, down_mask = rgba_png(ASSETS / "textures/block/tech_base_flat_down_emissive.png")
+assert down_size == (64, 64) and all(pixel[3] == 0 for pixel in down_mask)
+assert neutral_geometry["textures"]["down"] == "fornalhastech:block/tech_base_flat_down"
+
+blockstates = json.loads((ASSETS / "blockstates/tech_furnace.json").read_text())["variants"]
+for facing in ("north", "east", "south", "west"):
+    for lit in ("false", "true"):
+        for core in ("false", "true"):
+            for cooking in ("false", "true"):
+                key = f"facing={facing},lit={lit},core={core},cooking={cooking},mode=0,visual_color=0"
+                assert blockstates[key]["model"] == "fornalhastech:block/tech_furnace_base_neutral"
+                for color in range(1, 7):
+                    key = f"facing={facing},lit={lit},core={core},cooking={cooking},mode=0,visual_color={color}"
+                    assert blockstates[key]["model"] == "fornalhastech:block/tech_furnace_base_animated"
+
+# The furnace emits only a localized reduced-size vanilla flame; no smoke.
+assert "ParticleTypes.SMOKE" not in BLOCK and "ParticleTypes.FLAME" not in BLOCK
+assert "ModParticles.TECH_FLAME.get()" in BLOCK
+assert "FlameParticle.Provider" in PROVIDER and "particle.scale(0.75F)" in PROVIDER
+assert "event.registerSpriteSet(ModParticles.TECH_FLAME.get(), TechFlameParticleProvider::new)" in CLIENT
+assert "ModParticles.TYPES.register(bus)" in (JAVA / "FornalhasTech.java").read_text()
+assert json.loads((ASSETS / "particles/tech_flame.json").read_text()) == {"textures": ["minecraft:flame"]}
+
+# The P control uses only neutral grayscale edges; other colored option frames remain separate.
+assert "neutralFrame(graphics,left+RETURN_X" in CUSTOM_GUI
+assert "menu.getAccentColor()" not in CUSTOM_GUI
+for color in ("0xFF101010", "0xFFF0F0F0", "0xFFB8B8B8", "0xFF555555", "0xFF777777"):
+    assert color in CUSTOM_GUI
+
+# Keep the five-panel flame overlay and its orientation-independent resource sheets unchanged.
+fire_hashes = {
+    0: "53b722d0ae2ce58321b14cabf715b6b8cb560817ee972836f68aee8253e072a3",
+    1: "cd54c5e2962a19463b9073e851df3b756d59ffa2f7d3145d4ed1f1709404ee73",
+    2: "1b8823375b333d72df73f51ac479da26e4144a4a4efc728e35efc3c7860ec400",
+    3: "d29679d02aabbcef496eadd12891e65d5313980f66a4a2d56f6ce890fe1557e4",
+    4: "38eba50308697c2e11a391c3d186b447b8afb45bbcae591affd4b151419180f7",
+}
+for i, expected in fire_hashes.items():
+    assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
+assert "FIRE_PASSES = new RenderType[5]" in RENDERER
+print("1.0.42 checks passed: corner size and relief, model bounds, coplanar faces, neutral masks, lighting, particles and animation resources.")

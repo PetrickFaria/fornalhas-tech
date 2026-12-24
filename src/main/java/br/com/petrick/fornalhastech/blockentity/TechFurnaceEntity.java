@@ -4,10 +4,27 @@ import br.com.petrick.fornalhastech.block.TechFurnaceBlock;
 import br.com.petrick.fornalhastech.menu.TechFurnaceMenu;
 import br.com.petrick.fornalhastech.registry.ModBlockEntities;
 import br.com.petrick.fornalhastech.registry.ModItems;
+import com.mojang.serialization.Dynamic;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.util.datafix.fixes.References;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.Container;
 import net.minecraft.world.MenuProvider;
@@ -19,11 +36,10 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.ForgeHooks;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 public class TechFurnaceEntity extends BlockEntity implements Container, MenuProvider {
-    private final NonNullList<ItemStack> items = NonNullList.withSize(6, ItemStack.EMPTY);
+    private final FurnaceItemHandler itemHandler = new FurnaceItemHandler();
+    private final NonNullList<ItemStack> items = itemHandler.inventory();
     private int burn;
     private int burnTotal;
     private int cook;
@@ -33,8 +49,36 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     private float pendingExperience;
     // Legacy stacks are retained in NBT until safely returned to the world on a server tick.
     private final java.util.List<ItemStack> overflow = new java.util.ArrayList<>();
-    private net.minecraftforge.common.util.LazyOptional<net.minecraftforge.items.IItemHandler> itemCapability =
-            net.minecraftforge.common.util.LazyOptional.of(this::createItemHandler);
+    private final class FurnaceItemHandler extends ItemStacksResourceHandler {
+        FurnaceItemHandler() {
+            super(6);
+        }
+
+        NonNullList<ItemStack> inventory() {
+            return stacks;
+        }
+
+        @Override
+        public boolean isValid(int slot, ItemResource resource) {
+            return canPlaceItem(slot, resource.toStack());
+        }
+
+        @Override
+        protected int getCapacity(int slot, ItemResource resource) {
+            return Math.min(getSlotLimit(slot), super.getCapacity(slot, resource));
+        }
+
+        @Override
+        protected void onContentsChanged(int slot, ItemStack previous) {
+            if (slot == 3) normalizeColorAfterCoreChange(coreTier(previous));
+            setChanged();
+            if (slot == 3 || slot == 4) refreshVisualState();
+        }
+    }
+
+    public ResourceHandler<ItemResource> itemHandler() {
+        return itemHandler;
+    }
 
     // Existing core progression values are retained as cooking-speed multipliers.
     private static final int[] SPEED = {1, 2, 3, 5, 7, 9, 11};
@@ -44,7 +88,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, TechFurnaceEntity furnace) {
-        if (level.isClientSide) return;
+        if (level.isClientSide()) return;
 
         furnace.normalizeSpecialStacks();
         furnace.returnOverflow();
@@ -53,15 +97,16 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         boolean oldLit = state.getValue(TechFurnaceBlock.LIT);
         boolean oldCore = state.getValue(TechFurnaceBlock.CORE);
         int mode = furnace.mode();
-        RecipeType<?> recipeType = mode == 1 ? RecipeType.BLASTING
+        RecipeType<? extends AbstractCookingRecipe> recipeType = mode == 1 ? RecipeType.BLASTING
                 : mode == 2 ? RecipeType.SMOKING : RecipeType.SMELTING;
         AbstractCookingRecipe recipe = furnace.findRecipe(recipeType);
-        boolean canCook = recipe != null && !furnace.items.get(0).isEmpty() && furnace.canOutput(recipe);
+        ItemStack result = recipe == null ? ItemStack.EMPTY : furnace.assemble(recipe);
+        boolean canCook = !result.isEmpty() && furnace.canOutput(result);
 
         int speed = SPEED[furnace.coreTier()];
         boolean cooking = false;
         if (canCook) {
-            furnace.cookTotal = Math.max(1, recipe.getCookingTime());
+            furnace.cookTotal = Math.max(1, recipe.cookingTime());
             // Use the same native recipe-work units for fuel and cooking. The last
             // step is capped to remaining recipe work, avoiding integer-rounding loss.
             int budget = FuelWork.step(speed, furnace.cook, furnace.cookTotal);
@@ -77,9 +122,9 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
             }
             cooking = progressed > 0;
             if (furnace.cook >= furnace.cookTotal) {
-                furnace.smelt(recipe);
+                furnace.smelt(result);
                 furnace.cook = 0;
-                furnace.pendingExperience += recipe.getExperience();
+                furnace.pendingExperience += recipe.experience();
             } else if (!cooking && furnace.cook > 0) {
                 furnace.cook = Math.max(0, furnace.cook - 2);
             }
@@ -104,24 +149,24 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
                 .setValue(TechFurnaceBlock.MODE, mode)
                 .setValue(TechFurnaceBlock.VISUAL_COLOR, furnace.effectiveVisualColor());
         if (!visual.equals(state)) level.setBlock(pos, visual, 3);
-        if (oldLit != lit || oldCore != core || oldBurn != furnace.burn || oldCook != furnace.cook || level.getGameTime() % 20 == 0) furnace.setChanged();
+        if (oldLit != lit || oldCore != core || oldBurn != furnace.burn || oldCook != furnace.cook || level.getLevelData().getGameTime() % 20 == 0) furnace.setChanged();
     }
 
-    private boolean hasRecipeWork(RecipeType<?> type) {
+    private boolean hasRecipeWork(RecipeType<? extends AbstractCookingRecipe> type) {
         if (items.get(0).isEmpty()) return false;
         AbstractCookingRecipe nextRecipe = findRecipe(type);
-        return nextRecipe != null && canOutput(nextRecipe);
+        return nextRecipe != null && canOutput(assemble(nextRecipe));
     }
 
     private void startBurning() {
         ItemStack fuel = items.get(1);
-        int duration = ForgeHooks.getBurnTime(fuel, RecipeType.SMELTING);
+        int duration = fuel.getBurnTime(RecipeType.SMELTING, level.fuelValues());
         if (duration <= 0) return;
 
         burn = duration;
         burnTotal = duration;
-        if (fuel.hasCraftingRemainingItem()) {
-            ItemStack remainder = fuel.getCraftingRemainingItem();
+        ItemStack remainder = fuel.getCraftingRemainder();
+        if (!remainder.isEmpty()) {
             items.set(1, remainder);
         } else {
             fuel.shrink(1);
@@ -129,22 +174,25 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         setChanged();
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private AbstractCookingRecipe findRecipe(RecipeType<?> type) {
-        if (level == null || items.get(0).isEmpty()) return null;
-        return (AbstractCookingRecipe) level.getRecipeManager().getRecipeFor((RecipeType) type, this, level).orElse(null);
+    private AbstractCookingRecipe findRecipe(RecipeType<? extends AbstractCookingRecipe> type) {
+        return level instanceof ServerLevel server && !items.getFirst().isEmpty()
+                ? server.recipeAccess().getRecipeFor(type, new SingleRecipeInput(items.getFirst()), server)
+                        .map(RecipeHolder::value).orElse(null)
+                : null;
     }
 
-    private boolean canOutput(AbstractCookingRecipe recipe) {
-        ItemStack result = recipe.getResultItem();
+    private ItemStack assemble(AbstractCookingRecipe recipe) {
+        return recipe.assemble(new SingleRecipeInput(items.getFirst()), level.registryAccess());
+    }
+
+    private boolean canOutput(ItemStack result) {
         ItemStack output = items.get(2);
-        return output.isEmpty() || ItemHandlerHelper.canItemStacksStack(output, result)
+        return output.isEmpty() || ItemStack.isSameItemSameComponents(output, result)
                 && output.getCount() + result.getCount() <= output.getMaxStackSize();
     }
 
-    private void smelt(AbstractCookingRecipe recipe) {
-        if (!canOutput(recipe)) return;
-        ItemStack result = recipe.assemble(this);
+    private void smelt(ItemStack result) {
+        if (!canOutput(result)) return;
         if (items.get(2).isEmpty()) items.set(2, result.copy());
         else items.get(2).grow(result.getCount());
         items.get(0).shrink(1);
@@ -167,8 +215,9 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
                 : items.get(4).is(ModItems.MODULE_SMOKER.get()) ? 2 : 0;
     }
 
-    public int coreTier() {
-        ItemStack stack = items.get(3);
+    public int coreTier() { return coreTier(items.get(3)); }
+
+    private static int coreTier(ItemStack stack) {
         if (stack.is(ModItems.CORE_BASE.get())) return 1;
         if (stack.is(ModItems.CORE_IRON.get())) return 2;
         if (stack.is(ModItems.CORE_GOLD.get())) return 3;
@@ -182,7 +231,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     private int effectiveVisualColor() { return color; }
 
     private void refreshVisualState() {
-        if (level == null || level.isClientSide) return;
+        if (level == null || level.isClientSide()) return;
         BlockState old = getBlockState();
         BlockState next = old.setValue(TechFurnaceBlock.MODE, mode())
                 .setValue(TechFurnaceBlock.CORE, coreTier() > 0)
@@ -214,28 +263,37 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     public boolean isBurning() { return burn > 0; }
 
     public void dropContents() {
-        if (level == null || level.isClientSide) return;
+        if (level == null || level.isClientSide()) return;
         for (ItemStack stack : items) if (!stack.isEmpty()) net.minecraft.world.level.block.Block.popResource(level, worldPosition, stack);
         returnOverflow();
     }
 
-    @Override public void load(CompoundTag tag) {
-        super.load(tag);
-        net.minecraft.world.ContainerHelper.loadAllItems(tag, items);
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        dropContents();
+    }
+
+    @Override
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        items.clear();
+        for (CompoundTag entry : input.listOrEmpty("Items", CompoundTag.CODEC)) {
+            int slot = entry.getIntOr("Slot", -1);
+            if (slot >= 0 && slot < items.size()) items.set(slot, readStack(entry, input.lookup()));
+        }
         overflow.clear();
-        net.minecraft.nbt.ListTag savedOverflow = tag.getList("SpecialOverflow", 10);
-        for (int i = 0; i < savedOverflow.size(); i++) {
-            ItemStack stack = ItemStack.of(savedOverflow.getCompound(i));
+        for (CompoundTag entry : input.listOrEmpty("SpecialOverflow", CompoundTag.CODEC)) {
+            ItemStack stack = readStack(entry, input.lookup());
             if (!stack.isEmpty()) overflow.add(stack);
         }
         normalizeSpecialStacks();
-        burn = Math.max(0, tag.getInt("Burn"));
-        burnTotal = Math.max(0, tag.getInt("BurnTotal"));
-        cook = Math.max(0, tag.getInt("Cook"));
-        cookTotal = Math.max(1, tag.getInt("CookTotal"));
-        color = tag.getInt("Color");
-        colorCustomized = tag.getBoolean("ColorCustomized");
-        pendingExperience = Math.max(0, tag.getFloat("PendingExperience"));
+        burn = Math.max(0, input.getIntOr("Burn", 0));
+        burnTotal = Math.max(0, input.getIntOr("BurnTotal", 0));
+        cook = Math.max(0, input.getIntOr("Cook", 0));
+        cookTotal = Math.max(1, input.getIntOr("CookTotal", 200));
+        color = input.getIntOr("Color", 0);
+        colorCustomized = input.getBooleanOr("ColorCustomized", false);
+        pendingExperience = Math.max(0, input.getFloatOr("PendingExperience", 0));
         if (color < 0 || color > coreTier()) {
             color = 0;
             colorCustomized = false;
@@ -244,25 +302,44 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         }
     }
 
-    @Override protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
-        net.minecraft.world.ContainerHelper.saveAllItems(tag, items);
-        net.minecraft.nbt.ListTag savedOverflow = new net.minecraft.nbt.ListTag();
-        for (ItemStack stack : overflow) savedOverflow.add(stack.save(new CompoundTag()));
-        tag.put("SpecialOverflow", savedOverflow);
-        tag.putInt("Burn", burn);
-        tag.putInt("BurnTotal", burnTotal);
-        tag.putInt("Cook", cook);
-        tag.putInt("CookTotal", cookTotal);
-        tag.putInt("Color", color);
-        tag.putBoolean("ColorCustomized", colorCustomized);
-        tag.putFloat("PendingExperience", pendingExperience);
+    private static ItemStack readStack(CompoundTag entry, HolderLookup.Provider registries) {
+        // Vanilla updates known block entity inventories. The 1.19.2 mod's own
+        // Items and SpecialOverflow lists also need the vanilla item-stack fix.
+        if (entry.contains("Count")) {
+            var legacy = new Dynamic<>(NbtOps.INSTANCE, entry);
+            var upgraded = DataFixers.getDataFixer().update(References.ITEM_STACK, legacy,
+                    3120, SharedConstants.getCurrentVersion().dataVersion().version());
+            return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE),
+                    upgraded.getValue()).result().orElse(ItemStack.EMPTY);
+        }
+        return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), entry)
+                .result().orElse(ItemStack.EMPTY);
+    }
+
+    @Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        ContainerHelper.saveAllItems(output, items);
+        var savedOverflow = output.list("SpecialOverflow", ItemStack.CODEC);
+        for (ItemStack stack : overflow) savedOverflow.add(stack);
+        output.putInt("Burn", burn);
+        output.putInt("BurnTotal", burnTotal);
+        output.putInt("Cook", cook);
+        output.putInt("CookTotal", cookTotal);
+        output.putInt("Color", color);
+        output.putBoolean("ColorCustomized", colorCustomized);
+        output.putFloat("PendingExperience", pendingExperience);
     }
 
     @Override public ClientboundBlockEntityDataPacket getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
-    @Override public CompoundTag getUpdateTag() { return saveWithoutMetadata(); }
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
     @Override public Component getDisplayName() { return Component.translatable("block.fornalhastech.tech_furnace"); }
-    @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
+    @Override
+    public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+        buffer.writeBlockPos(worldPosition);
+    }
+
+    @Override public AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
         return new TechFurnaceMenu(id, inventory, this, worldPosition);
     }
     @Override public int getContainerSize() { return 6; }
@@ -327,7 +404,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     private void returnOverflow() {
-        if (level == null || level.isClientSide || overflow.isEmpty()) return;
+        if (level == null || level.isClientSide() || overflow.isEmpty()) return;
         java.util.Iterator<ItemStack> pending = overflow.iterator();
         while (pending.hasNext()) {
             ItemStack stack = pending.next();
@@ -340,28 +417,10 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         }
     }
 
-    private net.minecraftforge.items.IItemHandler createItemHandler() {
-        return new net.minecraftforge.items.wrapper.InvWrapper(this) {
-            @Override public int getSlotLimit(int slot) { return TechFurnaceEntity.this.getSlotLimit(slot); }
-        };
-    }
-
-    @Override public <T> net.minecraftforge.common.util.LazyOptional<T> getCapability(
-            net.minecraftforge.common.capabilities.Capability<T> capability, net.minecraft.core.Direction side) {
-        if (capability == net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER)
-            return itemCapability.cast();
-        return super.getCapability(capability, side);
-    }
-    @Override public void invalidateCaps() { super.invalidateCaps(); itemCapability.invalidate(); }
-    @Override public void reviveCaps() {
-        super.reviveCaps();
-        itemCapability = net.minecraftforge.common.util.LazyOptional.of(this::createItemHandler);
-    }
-
     @Override public boolean canPlaceItem(int index, ItemStack stack) {
         return switch (index) {
             case 0 -> !isComponent(stack);
-            case 1 -> ForgeHooks.getBurnTime(stack, RecipeType.SMELTING) > 0;
+            case 1 -> level != null && stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0;
             case 3 -> items.get(3).isEmpty() && isCore(stack);
             case 4 -> items.get(4).isEmpty() && isModule(stack);
             default -> false;
@@ -406,6 +465,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         setChanged();
         refreshVisualState();
     }
-    @Override public boolean stillValid(Player player) { return worldPosition.distToCenterSqr(player.position()) <= 64.0D; }
+    @Override public boolean stillValid(Player player) { return level != null && level.getBlockEntity(worldPosition) == this
+                && worldPosition.distToCenterSqr(player.position()) <= 64.0D; }
 }
 
