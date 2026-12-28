@@ -11,6 +11,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 @EventBusSubscriber(modid = FornalhasTech.MODID, value = Dist.CLIENT)
 public class ClientEvents {
@@ -21,10 +22,19 @@ public class ClientEvents {
     }
 
     @SubscribeEvent
+    public static void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
+        event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE);
+    }
+
+    @SubscribeEvent
     public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
         event.register((state, level, pos, tintIndex) -> {
-            if (tintIndex != 0) return 0xFFFFFFFF;
-            return TechFurnaceBlock.getTechnologyColor(state.getValue(TechFurnaceBlock.VISUAL_COLOR));
+            int color = state.getValue(TechFurnaceBlock.VISUAL_COLOR);
+            return switch (tintIndex) {
+                case 0 -> TechFurnaceEnergyRenderer.glowColor(color);
+                case 1 -> color == 0 ? 0xFF000000 : 0xFFFFFFFF;
+                default -> 0xFFFFFFFF;
+            };
         }, ModBlocks.TECH_FURNACE.get());
     }
 

@@ -1,14 +1,22 @@
 package br.com.petrick.fornalhastech.client;
 
+import br.com.petrick.fornalhastech.FornalhasTech;
 import br.com.petrick.fornalhastech.block.TechFurnaceBlock;
 import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.CameraRenderState;
@@ -22,9 +30,8 @@ import net.minecraft.core.Direction;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** Two cached texture passes interpolate sixteen neutral frames at the existing recessed depth.
- * Only masked pixels render. There is no static emissive surface underneath in the world model.
- * Each sheet contains N,S,W,E,U in five 64px rows. All metal stays in the baked model.
+/** Interpolates two animation textures on one surface at the original recessed depth.
+ * Each sheet contains N,S,W,E,U in five 64px rows. The metal stays in the baked model.
  */
 public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<TechFurnaceEntity, TechFurnaceEnergyRenderer.RenderState> {
     private static final float D = 0.372F / 16.0F;
@@ -35,16 +42,25 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         {{1-D,1,1},{1-D,0,1},{1-D,0,0},{1-D,1,0}},
         {{0,1-D,0},{0,1-D,1},{1,1-D,1},{1,1-D,0}}
     };
-    private static final float[][] NORMALS = {{0,0,-1},{0,0,1},{-1,0,0},{1,0,0},{0,1,0}};
     private static final float[][] UV = {{0,0},{0,1},{1,1},{1,0}};
     // Three emissive caps per corner, with the same recess and opening as the baked model.
     private static final float[][][] CORNER_VERTICES = new float[24][4][3];
-    private static final float[][] CORNER_NORMALS = new float[24][3];
     private static final float CORNER_LIGHT_SIZE = 0.4921875F;
     private static final float CORNER_LIGHT_DEPTH = 0.024609375F;
-    private static final float CORNER_U = 0.132812500000F;
-    private static final float CORNER_V = 0.023437500000F;
-    private static final RenderType[] PASSES = new RenderType[EnergyFlowPhase.FRAMES];
+    private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
+    static final RenderPipeline GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(id("pipeline/tech_furnace_glow"))
+            .withVertexShader(GLOW_SHADER)
+            .withFragmentShader(GLOW_SHADER)
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
+            .withSampler("CurrentFrame")
+            .withSampler("NextFrame")
+            .withCull(true)
+            .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .build();
+    private static final RenderType[] FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES];
     private static final RenderType[] FIRE_PASSES = new RenderType[5];
     private static final float FIRE_LEFT = 4.50F / 16F;
     private static final float FIRE_RIGHT = 11.50F / 16F;
@@ -56,23 +72,45 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static final float FIRE_NEAR = 0.25F / 16F;
     private static final float[][] FIRE_UV = {{0,0},{1,0},{1,1},{0,1}};
     static {
-        for (int i = 0; i < PASSES.length; i++) {
-            PASSES[i] = RenderTypes.entityTranslucentEmissive(Identifier.fromNamespaceAndPath(
-                "fornalhastech", "textures/block/energy_flow_" + i + ".png"));
+        for (int i = 0; i < FRAME_PAIRS.length; i++) {
+            int current = EnergyFlowPhase.FRAME_ORDER[i];
+            int next = EnergyFlowPhase.FRAME_ORDER[(i + 1) % FRAME_PAIRS.length];
+            FRAME_PAIRS[i] = RenderType.create("tech_furnace_glow", RenderSetup.builder(GLOW_PIPELINE)
+                    .withTexture("CurrentFrame", id("textures/block/energy_flow_" + current + ".png"))
+                    .withTexture("NextFrame", id("textures/block/energy_flow_" + next + ".png"))
+                    .createRenderSetup());
         }
         for (int i = 0; i < FIRE_PASSES.length; i++) {
-            FIRE_PASSES[i] = RenderTypes.entityTranslucentEmissive(Identifier.fromNamespaceAndPath(
-                "fornalhastech", "textures/block/fire_panel_" + i + ".png"));
+            FIRE_PASSES[i] = RenderTypes.entityTranslucentEmissive(id("textures/block/fire_panel_" + i + ".png"));
         }
         buildCornerQuads();
+    }
+
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(FornalhasTech.MODID, path);
+    }
+
+    static int glowColor(int color) {
+        return switch (color) {
+            case 1 -> 0xFFFF343E;
+            case 2 -> 0xFFF3FCFF;
+            case 3 -> 0xFFFFD221;
+            case 4 -> 0xFF2DF76A;
+            case 5 -> 0xFF24ECFF;
+            case 6 -> 0xFFD4864B;
+            default -> 0xFF000000;
+        };
     }
 
     private static void buildCornerQuads() {
         float edge = TechFurnaceBlock.CORNER_INSET;
         float center = edge + TechFurnaceBlock.CORNER_SIZE / 2F;
         float depth = edge + CORNER_LIGHT_DEPTH;
-        float low = center - CORNER_LIGHT_SIZE / 2F;
-        float high = center + CORNER_LIGHT_SIZE / 2F;
+        // The padded quad covers fragments whose pixel footprint overlaps the
+        // original opening. The shader masks the rest of the quad.
+        float halfQuad = 2F * CORNER_LIGHT_SIZE;
+        float low = center - halfQuad;
+        float high = center + halfQuad;
         float[][][] nearCorner = {
             {{depth,high,low},{depth,low,low},{depth,low,high},{depth,high,high}},
             {{low,depth,high},{low,depth,low},{high,depth,low},{high,depth,high}},
@@ -82,7 +120,6 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             boolean reverseWinding = (Integer.bitCount(corner) & 1) != 0;
             for (int sideIndex = 0; sideIndex < 3; sideIndex++) {
                 int face = corner * 3 + sideIndex;
-                CORNER_NORMALS[face][sideIndex] = (corner & (4 >> sideIndex)) == 0 ? -1F : 1F;
                 for (int vertex = 0; vertex < 4; vertex++) {
                     float[] original = nearCorner[sideIndex][reverseWinding ? 3 - vertex : vertex];
                     for (int axis = 0; axis < 3; axis++) {
@@ -108,8 +145,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     public static final class RenderState extends BlockEntityRenderState {
         Direction facing;
         int fireFrame;
-        int energyFrame;
-        int nextFrame;
+        int framePair;
         float blend;
         int color;
     }
@@ -124,7 +160,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             Vec3 camera, ModelFeatureRenderer.CrumblingOverlay crumbling) {
         BlockEntityRenderer.super.extractRenderState(entity, renderState, partialTick, camera, crumbling);
         renderState.fireFrame = -1;
-        renderState.energyFrame = -1;
+        renderState.framePair = -1;
         if (entity.getLevel() == null) return;
         BlockState state = entity.getBlockState();
         if (state.getValue(TechFurnaceBlock.MODE) != 0) return;
@@ -137,10 +173,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         if (colorIndex == 0) return;
         double phase = clocks.computeIfAbsent(entity, ignored -> new EnergyFlowPhase()).sample(time, lit);
         int phaseFrame = (int) phase;
-        renderState.energyFrame = EnergyFlowPhase.FRAME_ORDER[phaseFrame];
-        renderState.nextFrame = EnergyFlowPhase.FRAME_ORDER[(phaseFrame + 1) % EnergyFlowPhase.FRAMES];
+        renderState.framePair = phaseFrame;
         renderState.blend = (float) (phase - phaseFrame);
-        renderState.color = TechFurnaceBlock.getTechnologyColor(colorIndex);
+        renderState.color = glowColor(colorIndex);
     }
 
     @Override
@@ -150,7 +185,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             collector.submitCustomGeometry(poses, FIRE_PASSES[state.fireFrame],
                     (pose, out) -> drawFire(pose, out, facing));
         }
-        if (state.energyFrame < 0) return;
+        if (state.framePair < 0) return;
         float r = ((state.color >> 16) & 255) / 255F;
         float g = ((state.color >> 8) & 255) / 255F;
         float b = (state.color & 255) / 255F;
@@ -166,13 +201,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         poses.translate(.5, .5, .5);
         poses.mulPose(Axis.YP.rotationDegrees(rotation));
         poses.translate(-.5, -.5, -.5);
-        // Use the same depth for both passes and queue the blend after its base.
-        collector.order(0).submitCustomGeometry(poses, PASSES[state.energyFrame],
-                (pose, out) -> draw(pose, out, r, g, b, 1F));
-        if (blend > 0F) {
-            collector.order(1).submitCustomGeometry(poses, PASSES[state.nextFrame],
-                    (pose, out) -> draw(pose, out, r, g, b, blend));
-        }
+        // Color alpha carries the interpolation fraction. Coverage comes only from the texture mask.
+        collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
+                (pose, out) -> drawGlow(pose, out, r, g, b, blend));
         poses.popPose();
     }
 
@@ -213,24 +244,20 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void draw(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float alpha) {
-        for (int face = 0; face < 5; face++) {
-            float[] n = NORMALS[face];
+    private static void drawGlow(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float blend) {
+        for (int face = 0; face < VERTICES.length; face++) {
             for (int vertex = 0; vertex < 4; vertex++) {
                 float[] p = VERTICES[face][vertex];
-                out.addVertex(pose, casing(p[0]), casing(p[1]), casing(p[2])).setColor(r, g, b, alpha)
-                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / 5F)
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
-                    .setNormal(pose, n[0], n[1], n[2]);
+                out.addVertex(pose, casing(p[0]), casing(p[1]), casing(p[2])).setColor(r, g, b, blend)
+                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / VERTICES.length);
             }
         }
-        for (int face = 0; face < CORNER_VERTICES.length; face++) {
-            float[] n = CORNER_NORMALS[face];
-            for (float[] p : CORNER_VERTICES[face]) {
-                out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, alpha)
-                    .setUv(CORNER_U, CORNER_V)
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
-                    .setNormal(pose, n[0], n[1], n[2]);
+        for (float[][] face : CORNER_VERTICES) {
+            for (int vertex = 0; vertex < 4; vertex++) {
+                float[] p = face[vertex];
+                // Negative V reserves these coordinates for the corner mask.
+                out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, blend)
+                    .setUv(4F * UV[vertex][0] - 1.5F, 4F * UV[vertex][1] - 4.5F);
             }
         }
     }

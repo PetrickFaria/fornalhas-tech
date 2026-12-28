@@ -6,6 +6,7 @@ import re
 import struct
 import zlib
 from collections import defaultdict
+from colorsys import rgb_to_hsv
 from itertools import combinations, product
 from pathlib import Path
 
@@ -83,7 +84,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.42" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.43" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -113,13 +114,35 @@ new_hashes = {
     14: "f6dcd0a1ef04064848019c137066ffea1b78aba05c0edf76884d6dbe46b2a2fe",
     15: "109c77de63888026f7629052115e2d6bf26f134af6e4d37b1aa0625482e7f77c",
 }
+flow_mask = None
 for i, expected in {**old_hashes, **new_hashes}.items():
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
     assert sha(image) == expected, (i, sha(image))
     assert png_info(image) == (64, 320, 8, 6), (i, png_info(image))
+    _, frame = rgba_png(image)
+    mask = bytes(pixel[3] for pixel in frame)
+    assert flow_mask is None or mask == flow_mask, ("mask changes during animation", i)
+    flow_mask = mask
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
-assert "PASSES = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
+assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
+assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 2
+assert ".withCull(true)" in RENDERER
+assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
+assert 'case 0 -> TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
+assert 'case 1 -> color == 0 ? 0xFF000000 : 0xFFFFFFFF' in CLIENT
+
+# Color changes belong to the client lighting palette. Their hues remain close
+# to the original names, while value and saturation stay at least as high.
+def glow_colors(source):
+    return [rgb_to_hsv(*(int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+            for value in re.findall(r"case [1-6] -> 0xFF([0-9A-F]{6})", source)]
+
+before, after = glow_colors(BLOCK), glow_colors(RENDERER)
+assert len(before) == len(after) == 6
+for (h0, s0, v0), (h1, s1, v1) in zip(before, after):
+    assert min(abs(h0 - h1), 1 - abs(h0 - h1)) <= 0.07
+    assert s1 >= s0 and v1 >= v0
 
 # Reduce the corner side length by 10% while keeping the 1.0.39 exterior planes.
 dimensions = {
@@ -197,8 +220,13 @@ directions = {
 }
 for model_path in (ASSETS / "models/block").glob("tech_furnace*.json"):
     planes = defaultdict(list)
-    for e in json.loads(model_path.read_text()).get("elements", []):
+    model = json.loads(model_path.read_text())
+    for e in model.get("elements", []):
         assert "rotation" not in e, (model_path.name, e)
+        if model_path.stem in ("tech_furnace_blast", "tech_furnace_smoker"):
+            for face in e["faces"].values():
+                if face["texture"] == "#lens":
+                    assert face.get("tintindex") == 1
         for x, y, z in product(*zip(e["from"], e["to"])):
             for rotated_x, rotated_z in ((x, z), (16 - z, x), (16 - x, 16 - z), (z, 16 - x)):
                 assert all(0 <= value <= 16 for value in (rotated_x, y, rotated_z)), (model_path.name, e)
@@ -228,7 +256,7 @@ assert "int speed = SPEED[furnace.coreTier()]" in ENTITY
 assert "default -> 0xFF000000" in BLOCK
 assert "VISUAL_COLOR) == 0 || !state.getValue(COOKING)" in BLOCK
 assert "colorIndex == 0) return" in RENDERER
-assert "getTechnologyColor(state.getValue(TechFurnaceBlock.VISUAL_COLOR))" in CLIENT
+assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
 # Record the 1.0.40 pixels outside each dark metal panel, including their positions.
@@ -266,7 +294,12 @@ neutral_model = json.loads((ASSETS / "models/block/tech_furnace_base_neutral.jso
 neutral_geometry = json.loads((ASSETS / "models/block/tech_furnace_base_neutral_geometry.json").read_text())
 colored_model = json.loads((ASSETS / "models/block/tech_furnace_base.json").read_text())
 animated_model = json.loads((ASSETS / "models/block/tech_furnace_base_animated.json").read_text())
-for face in ("north", "south", "west", "east", "up"):
+assert not any(element.get("light_emission") for element in animated_model["elements"])
+assert not any(face["texture"].endswith("_emissive") or face["texture"] == "#corner_light"
+               for element in animated_model["elements"] for face in element["faces"].values())
+recess = float(re.search(r"float D = ([\d.]+)F / 16\.0F", RENDERER).group(1))
+near_glow = casing_inset + (16 - 2 * casing_inset) * recess / 16
+for row, face in enumerate(("north", "south", "west", "east", "up")):
     base_path = ASSETS / f"textures/block/tech_base_flat_{face}.png"
     mask_path = ASSETS / f"textures/block/tech_base_flat_{face}_emissive.png"
     neutral_path = ASSETS / f"textures/block/tech_base_flat_{face}_neutral.png"
@@ -277,6 +310,21 @@ for face in ("north", "south", "west", "east", "up"):
     assert colored_model["textures"][face] == f"fornalhastech:block/tech_base_flat_{face}"
     assert animated_model["textures"][face] == f"fornalhastech:block/tech_base_flat_{face}"
     assert base_size == mask_size == neutral_size == (64, 64)
+    start = row * 64 * 64
+    assert flow_mask[start:start + 64 * 64] == bytes(pixel[3] for pixel in mask_pixels)
+    # The live renderer fills the original openings in the baked metal. No
+    # second emissive element occupies those openings in the animated model.
+    expected_pixels = set()
+    axis, bound = directions[face]
+    plane = near_glow if bound == "from" else 16 - near_glow
+    for element in colored_model["elements"]:
+        quad = element["faces"].get(face)
+        if not quad or quad["texture"] != f"#{face}_emissive":
+            continue
+        assert abs(element[bound][axis] - plane) < 1e-8
+        u0, v0, u1, v1 = (round(uv * 4) for uv in quad["uv"])
+        expected_pixels.update(y * 64 + x for x in range(u0, u1) for y in range(v0, v1))
+    assert expected_pixels == {i for i, pixel in enumerate(mask_pixels) if pixel[3]}
     for base_pixel, mask_pixel, neutral_pixel in zip(base_pixels, mask_pixels, neutral_pixels):
         if mask_pixel[3] > 0:
             assert neutral_pixel[:3] == (0, 0, 0) and neutral_pixel[3] == base_pixel[3]
@@ -322,4 +370,4 @@ fire_hashes = {
 for i, expected in fire_hashes.items():
     assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
 assert "FIRE_PASSES = new RenderType[5]" in RENDERER
-print("1.0.42 checks passed: corner size and relief, model bounds, coplanar faces, neutral masks, lighting, particles and animation resources.")
+print("Checks passed: geometry, coplanar faces, black appearance, glow palette, masks, particles and animation resources.")
