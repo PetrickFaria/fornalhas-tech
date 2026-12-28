@@ -85,7 +85,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.45" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.46" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -376,4 +376,14 @@ fire_hashes = {
 for i, expected in fire_hashes.items():
     assert sha(ASSETS / f"textures/block/fire_panel_{i}.png") == expected
 assert "FIRE_PASSES = new RenderType[5]" in RENDERER
+
+# Keep the colored frames in the background, before the inherited slot and
+# carried-item rendering. The foreground only schedules the tooltip.
+screen = (JAVA / "client/TechFurnaceScreen.java").read_text()
+background = screen.split("protected void renderBg(", 1)[1].split("private void sprite(", 1)[0]
+for x, y in (("INPUT_X", "INPUT_Y"), ("INPUT_X", "FUEL_Y"), ("OUTPUT_X", "OUTPUT_Y")):
+    border = f"frame(graphics, {x} - 1, {y} - 1, 18, 18, color);"
+    assert background.index("else nativeSlot(") < background.index(border)
+assert re.search(r"void render\(GuiGraphics [^)]*\)\s*\{\s*"
+                 r"super\.render\([^;]+;\s*renderTooltip\([^;]+;\s*\}", screen)
 print("Checks passed: geometry, coplanar faces, black appearance, glow palette, masks, particles and animation resources.")

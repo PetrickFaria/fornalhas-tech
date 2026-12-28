@@ -48,6 +48,15 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             else nativeSlot(graphics, slot.x - 1, slot.y - 1);
         }
 
+        if (menu.getCoreTier() > 0) {
+            int selected = Math.max(0, Math.min(6, menu.getVisualColorIndex()));
+            int color = COLORS[selected];
+            // The slot rims belong behind both the stored items and the carried stack.
+            frame(graphics, INPUT_X - 1, INPUT_Y - 1, 18, 18, color);
+            frame(graphics, INPUT_X - 1, FUEL_Y - 1, 18, 18, color);
+            frame(graphics, OUTPUT_X - 1, OUTPUT_Y - 1, 18, 18, color);
+        }
+
         // Original furnace sprites at 1:1; only their baked gray background is transparent.
         sprite(graphics, FIRE_X, FIRE_Y, 56, 36, 14, 14);
         sprite(graphics, ARROW_X, ARROW_Y, 79, 34, 24, 16);
@@ -91,15 +100,6 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        int tier = menu.getCoreTier();
-        if (tier > 0) {
-            int selected = Math.max(0, Math.min(6, menu.getVisualColorIndex()));
-            int color = COLORS[selected];
-            // Frames coincide with vanilla's slot background origin (Slot.x/y minus one).
-            frame(graphics, INPUT_X - 1, INPUT_Y - 1, 18, 18, color);   // ingredient
-            frame(graphics, INPUT_X - 1, FUEL_Y - 1, 18, 18, color);   // fuel
-            frame(graphics, OUTPUT_X - 1, OUTPUT_Y - 1, 18, 18, color);  // result
-        }
         renderTooltip(graphics, mouseX, mouseY);
     }
 
