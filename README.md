@@ -1,6 +1,6 @@
 # Fornalhas Tech
 
-Esta branch fornece o Fornalhas Tech **1.0.43** para **Minecraft Java 1.21.11**, **NeoForge 21.11.48** e **Java 21**. O Mod ID é `fornalhastech`.
+Esta branch fornece o Fornalhas Tech **1.0.44** para **Minecraft Java 1.21.11**, **NeoForge 21.11.48** e **Java 21**. O Mod ID é `fornalhastech`.
 
 A migração parte do código da versão 1.0.41 publicada para Minecraft 1.19.2, no commit `dc7c9045ac413cf7016282c80c0ecd55bac5fedb`. A linha Forge 43.5.0 permanece em `main`.
 
@@ -12,6 +12,7 @@ Instale o NeoForge 21.11.48 para o Minecraft Java 1.21.11 e coloque o JAR em `mo
 - Há seis Núcleos Tech, dois módulos e nove receitas de fabricação. Os módulos selecionam fundição em alto-forno ou defumação.
 - Os multiplicadores de velocidade são 2, 3, 5, 7, 9 e 11. Sem núcleo, o multiplicador é 1. O combustível fornece unidades de trabalho consumidas proporcionalmente ao progresso. O JAR 1.0.41 já seguia esse sistema. A menção a um reservatório de Forge Energy no README antigo descrevia uma implementação anterior.
 - Use o botão **P** para escolher uma cor desbloqueada pelo núcleo. Persistem o inventário, o progresso, o combustível, a experiência acumulada e a cor selecionada. Os comparadores, o sinal de processamento e a automação de itens mantêm seu papel.
+- A troca de núcleo conserva uma cor escolhida se ela continuar desbloqueada e usa a cor do novo núcleo quando a seleção é automática ou deixa de ser permitida.
 
 Faça uma cópia do mundo 1.19.2 antes de abri-lo na versão nova. O carregamento converte os formatos antigos de pilhas da Fornalha Tech. A atualização de outros mods e do restante do mundo depende das respectivas ferramentas de migração.
 
@@ -22,7 +23,7 @@ Faça uma cópia do mundo 1.19.2 antes de abri-lo na versão nova. O carregament
 python3 tools/validate_neoforge_port.py
 ```
 
-O JAR fica em `build/libs/fornalhas-tech-1.0.43.jar`. O build usa o Gradle Wrapper 9.2.1 com checksum fixo. O GitHub Actions roda o build e as verificações de recursos com Java 21.
+O JAR fica em `build/libs/fornalhas-tech-1.0.44.jar`. O build usa o Gradle Wrapper 9.2.1 com checksum fixo. O GitHub Actions roda o build e as verificações de recursos com Java 21.
 
 `./gradlew test` carrega as receitas com o ambiente de testes do NeoForge e verifica a fabricação dos nove itens, a migração de pilhas legadas, a persistência e as transações da automação. O validador de recursos verifica as dimensões e o relevo dos cubos, as máscaras, os quadros, os modelos dos itens e a preservação das texturas.
 

@@ -170,7 +170,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         if (lit) renderState.fireFrame = (int) (time / 3.0 % 5.0);
 
         int colorIndex = state.getValue(TechFurnaceBlock.VISUAL_COLOR);
-        if (colorIndex == 0) return;
+        if (!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return;
         double phase = clocks.computeIfAbsent(entity, ignored -> new EnergyFlowPhase()).sample(time, lit);
         int phaseFrame = (int) phase;
         renderState.framePair = phaseFrame;

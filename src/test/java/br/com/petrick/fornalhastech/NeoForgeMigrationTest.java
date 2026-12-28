@@ -114,7 +114,7 @@ class NeoForgeMigrationTest {
         assertEquals(3, furnace.coreTier());
         assertEquals(3, furnace.getVisualColorIndex());
         furnace.setVisualColorIndex(6);
-        assertEquals(0, furnace.getVisualColorIndex());
+        assertEquals(3, furnace.getVisualColorIndex());
         furnace.setVisualColorIndex(2);
         assertEquals(2, furnace.getVisualColorIndex());
         try (var transaction = Transaction.openRoot()) {
@@ -122,6 +122,48 @@ class NeoForgeMigrationTest {
             transaction.commit();
         }
         assertEquals(0, furnace.getVisualColorIndex());
+    }
+
+    @Test
+    void coreSwapsAndSavedSelectionsKeepTheCorrectColor(MinecraftServer server) {
+        var cores = new Item[] {
+                ModItems.CORE_BASE.get(), ModItems.CORE_IRON.get(), ModItems.CORE_GOLD.get(),
+                ModItems.CORE_EMERALD.get(), ModItems.CORE_DIAMOND.get(), ModItems.CORE_NETHERITE.get()
+        };
+        var furnace = newFurnace();
+        assertEquals(0, furnace.getVisualColorIndex());
+        for (int i = cores.length - 1; i >= 0; i--) {
+            furnace.setItem(3, new ItemStack(cores[i]));
+            assertEquals(i + 1, furnace.getVisualColorIndex());
+        }
+        furnace.setItem(3, new ItemStack(cores[5]));
+        for (int color = 0; color <= 6; color++) {
+            furnace.setVisualColorIndex(color);
+            assertEquals(color, furnace.getVisualColorIndex());
+        }
+        furnace.setItem(3, new ItemStack(cores[1]));
+        assertEquals(2, furnace.getVisualColorIndex());
+        furnace.setVisualColorIndex(1);
+        furnace.setItem(3, new ItemStack(cores[4]));
+        assertEquals(1, furnace.getVisualColorIndex());
+
+        var registries = server.registryAccess();
+        var saved = furnace.saveWithoutMetadata(registries);
+        var reloaded = newFurnace();
+        reloaded.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
+        assertEquals(1, reloaded.getVisualColorIndex());
+        saved.putInt("Color", 0);
+        reloaded.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
+        assertEquals(0, reloaded.getVisualColorIndex(), "Player-selected black");
+        reloaded.setItem(3, new ItemStack(cores[0]));
+        assertEquals(0, reloaded.getVisualColorIndex(), "Black stays selected across a compatible swap");
+        saved.putBoolean("ColorCustomized", false);
+        reloaded.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
+        assertEquals(5, reloaded.getVisualColorIndex(), "Repair the black state stored by 1.0.43");
+        reloaded.removeItem(3, 1);
+        assertEquals(0, reloaded.getVisualColorIndex());
+        reloaded.setItem(3, new ItemStack(cores[2]));
+        assertEquals(3, reloaded.getVisualColorIndex());
     }
 
     private static TechFurnaceEntity newFurnace() {

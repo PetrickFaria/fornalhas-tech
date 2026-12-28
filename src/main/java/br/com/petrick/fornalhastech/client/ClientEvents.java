@@ -29,12 +29,9 @@ public class ClientEvents {
     @SubscribeEvent
     public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
         event.register((state, level, pos, tintIndex) -> {
-            int color = state.getValue(TechFurnaceBlock.VISUAL_COLOR);
-            return switch (tintIndex) {
-                case 0 -> TechFurnaceEnergyRenderer.glowColor(color);
-                case 1 -> color == 0 ? 0xFF000000 : 0xFFFFFFFF;
-                default -> 0xFFFFFFFF;
-            };
+            if (tintIndex != 0 && tintIndex != 1) return 0xFFFFFFFF;
+            int color = state.getValue(TechFurnaceBlock.CORE) ? state.getValue(TechFurnaceBlock.VISUAL_COLOR) : 0;
+            return TechFurnaceEnergyRenderer.glowColor(color);
         }, ModBlocks.TECH_FURNACE.get());
     }
 

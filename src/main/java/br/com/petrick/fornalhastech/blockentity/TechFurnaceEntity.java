@@ -70,7 +70,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
 
         @Override
         protected void onContentsChanged(int slot, ItemStack previous) {
-            if (slot == 3) normalizeColorAfterCoreChange(coreTier(previous));
+            if (slot == 3) normalizeVisualColor();
             setChanged();
             if (slot == 3 || slot == 4) refreshVisualState();
         }
@@ -245,13 +245,9 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
 
     public void setVisualColorIndex(int value) {
         int allowed = coreTier();
-        if (value >= 0 && value <= allowed) {
-            color = value;
-            colorCustomized = allowed > 0;
-        } else {
-            color = 0;
-            colorCustomized = false;
-        }
+        if (value < 0 || value > allowed) return;
+        color = value;
+        colorCustomized = allowed > 0;
         setChanged();
         refreshVisualState();
     }
@@ -294,12 +290,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         color = input.getIntOr("Color", 0);
         colorCustomized = input.getBooleanOr("ColorCustomized", false);
         pendingExperience = Math.max(0, input.getFloatOr("PendingExperience", 0));
-        if (color < 0 || color > coreTier()) {
-            color = 0;
-            colorCustomized = false;
-        } else if (color == 0 && coreTier() > 0 && !colorCustomized) {
-            color = coreTier();
-        }
+        normalizeVisualColor();
     }
 
     private static ItemStack readStack(CompoundTag entry, HolderLookup.Provider registries) {
@@ -346,20 +337,18 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     @Override public boolean isEmpty() { for (ItemStack stack : items) if (!stack.isEmpty()) return false; return true; }
     @Override public ItemStack getItem(int index) { return items.get(index); }
 
-    private void normalizeColorAfterCoreChange(int previousTier) {
-        int newTier = coreTier();
-        if (newTier == 0) { color = 0; colorCustomized = false; }
-        else if (previousTier == 0 && !colorCustomized) color = newTier;
-        else if (color > newTier) { color = 0; colorCustomized = false; }
+    private void normalizeVisualColor() {
+        int tier = coreTier();
+        if (tier == 0 || color < 0 || color > tier) colorCustomized = false;
+        if (!colorCustomized) color = tier;
     }
 
     @Override public ItemStack removeItem(int index, int count) {
-        int oldTier = index == 3 ? coreTier() : -1;
         ItemStack removed = net.minecraft.world.ContainerHelper.removeItem(items, index, count);
         if (!removed.isEmpty()) {
             setChanged();
             if (index == 3 || index == 4) {
-                if (index == 3) normalizeColorAfterCoreChange(oldTier);
+                if (index == 3) normalizeVisualColor();
                 refreshVisualState();
             }
         }
@@ -367,23 +356,21 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     @Override public ItemStack removeItemNoUpdate(int index) {
-        int oldTier = index == 3 ? coreTier() : -1;
         ItemStack removed = net.minecraft.world.ContainerHelper.takeItem(items, index);
         if (index == 3 || index == 4) {
-            if (index == 3) normalizeColorAfterCoreChange(oldTier);
+            if (index == 3) normalizeVisualColor();
             refreshVisualState();
         }
         return removed;
     }
 
     @Override public void setItem(int index, ItemStack stack) {
-        int oldTier = index == 3 ? coreTier() : -1;
         items.set(index, stack);
         if (index >= 3) normalizeSpecialStacks();
         else stack.setCount(Math.min(stack.getCount(), getMaxStackSize()));
         setChanged();
         if (index == 3 || index == 4) {
-            if (index == 3) normalizeColorAfterCoreChange(oldTier);
+            if (index == 3) normalizeVisualColor();
             refreshVisualState();
         }
     }

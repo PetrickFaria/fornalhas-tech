@@ -84,7 +84,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.43" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.44" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -129,8 +129,9 @@ assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 2
 assert ".withCull(true)" in RENDERER
 assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
-assert 'case 0 -> TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
-assert 'case 1 -> color == 0 ? 0xFF000000 : 0xFFFFFFFF' in CLIENT
+assert 'tintIndex != 0 && tintIndex != 1' in CLIENT
+assert 'state.getValue(TechFurnaceBlock.CORE) ? state.getValue(TechFurnaceBlock.VISUAL_COLOR) : 0' in CLIENT
+assert 'return TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
 
 # Color changes belong to the client lighting palette. Their hues remain close
 # to the original names, while value and saturation stay at least as high.
@@ -255,7 +256,7 @@ assert "int speed = SPEED[furnace.coreTier()]" in ENTITY
 # Empty appearance is pure black, bypasses emissive overlays and emits no redstone dust.
 assert "default -> 0xFF000000" in BLOCK
 assert "VISUAL_COLOR) == 0 || !state.getValue(COOKING)" in BLOCK
-assert "colorIndex == 0) return" in RENDERER
+assert "!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return" in RENDERER
 assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
