@@ -27,6 +27,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.Direction;
+import net.neoforged.fml.ModList;
+import org.joml.Matrix4f;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -43,8 +45,12 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         {{0,1-D,0},{0,1-D,1},{1,1-D,1},{1,1-D,0}}
     };
     private static final float[][] UV = {{0,0},{0,1},{1,1},{1,0}};
+    private static final Direction[] PANEL_NORMALS = {
+        Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP
+    };
     // Three emissive caps per corner, with the same recess and opening as the baked model.
     private static final float[][][] CORNER_VERTICES = new float[24][4][3];
+    private static final Direction[] CORNER_NORMALS = new Direction[CORNER_VERTICES.length];
     private static final float CORNER_LIGHT_SIZE = 0.4921875F;
     private static final float CORNER_LIGHT_DEPTH = 0.024609375F;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
@@ -103,6 +109,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     }
 
     private static void buildCornerQuads() {
+        Direction[] negativeSides = {Direction.WEST, Direction.DOWN, Direction.NORTH};
         float edge = TechFurnaceBlock.CORNER_INSET;
         float center = edge + TechFurnaceBlock.CORNER_SIZE / 2F;
         float depth = edge + CORNER_LIGHT_DEPTH;
@@ -120,6 +127,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             boolean reverseWinding = (Integer.bitCount(corner) & 1) != 0;
             for (int sideIndex = 0; sideIndex < 3; sideIndex++) {
                 int face = corner * 3 + sideIndex;
+                Direction negativeSide = negativeSides[sideIndex];
+                CORNER_NORMALS[face] = (corner & (4 >> sideIndex)) == 0 ? negativeSide : negativeSide.getOpposite();
                 for (int vertex = 0; vertex < 4; vertex++) {
                     float[] original = nearCorner[sideIndex][reverseWinding ? 3 - vertex : vertex];
                     for (int axis = 0; axis < 3; axis++) {
@@ -139,6 +148,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
 
     // Weak keys release clocks when the client unloads/replaces a block entity.
     private final Map<TechFurnaceEntity, EnergyFlowPhase> clocks = new WeakHashMap<>();
+    private final boolean irisInstalled = ModList.get().isLoaded("iris");
 
     public TechFurnaceEnergyRenderer(BlockEntityRendererProvider.Context context) {}
 
@@ -186,9 +196,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                     (pose, out) -> drawFire(pose, out, facing));
         }
         if (state.framePair < 0) return;
-        float r = ((state.color >> 16) & 255) / 255F;
-        float g = ((state.color >> 8) & 255) / 255F;
-        float b = (state.color & 255) / 255F;
+        int color = state.color;
         float blend = state.blend;
         float rotation = switch (facing) {
             case EAST -> -90F;
@@ -201,9 +209,23 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         poses.translate(.5, .5, .5);
         poses.mulPose(Axis.YP.rotationDegrees(rotation));
         poses.translate(-.5, -.5, -.5);
-        // Color alpha carries the interpolation fraction. Coverage comes only from the texture mask.
-        collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
-                (pose, out) -> drawGlow(pose, out, r, g, b, blend));
+        if (irisInstalled && IrisGlowAtlas.shadersActive()) {
+            if (!IrisGlowAtlas.renderingShadows()) {
+                Vec3 eyeOffset = camera.pos.subtract(Vec3.atCenterOf(state.blockPos));
+                Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
+                double distance = eyeOffset.length();
+                int frame = IrisGlowAtlas.frame(state.framePair, blend);
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color));
+            }
+        } else {
+            // Color alpha carries the interpolation fraction. Coverage comes from the texture mask.
+            float r = ((color >> 16) & 255) / 255F;
+            float g = ((color >> 8) & 255) / 255F;
+            float b = (color & 255) / 255F;
+            collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
+                    (pose, out) -> drawGlow(pose, out, r, g, b, blend));
+        }
         poses.popPose();
     }
 
@@ -259,6 +281,38 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, blend)
                     .setUv(4F * UV[vertex][0] - 1.5F, 4F * UV[vertex][1] - 4.5F);
             }
+        }
+    }
+
+    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color) {
+        // Move along the sight ray rather than along the face normal. This leaves
+        // the projected outline intact and bounds the occlusion adjustment to 1/16 block.
+        double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
+        float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
+        Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
+        for (int face = 0; face < VERTICES.length; face++) {
+            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color);
+        }
+        for (int face = 0; face < CORNER_VERTICES.length; face++) {
+            drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
+                    frame, IrisGlowAtlas.CORNER, color);
+        }
+    }
+
+    private static void drawIrisFace(PoseStack.Pose pose, Matrix4f matrix, VertexConsumer out, Vec3 eye,
+            float[][] quad, Direction normal, int frame, int tile, int color) {
+        boolean panel = tile != IrisGlowAtlas.CORNER;
+        int axis = normal.getAxis().ordinal();
+        double cameraDepth = normal.getAxis().choose(eye.x, eye.y, eye.z);
+        float faceDepth = panel ? casing(quad[0][axis]) : quad[0][axis];
+        if ((cameraDepth - faceDepth) * normal.getAxisDirection().getStep() <= 0.0) return;
+        for (int vertex = 0; vertex < 4; vertex++) {
+            float[] p = quad[vertex];
+            out.addVertex(matrix, panel ? casing(p[0]) : p[0], panel ? casing(p[1]) : p[1], panel ? casing(p[2]) : p[2])
+                    .setColor(color)
+                    .setUv(IrisGlowAtlas.u(frame, UV[vertex][0]), IrisGlowAtlas.v(frame, tile, UV[vertex][1]))
+                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(pose, normal.getStepX(), normal.getStepY(), normal.getStepZ());
         }
     }
 

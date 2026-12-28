@@ -19,6 +19,7 @@ LIGHT = (JAVA / "block/FurnaceLightLevel.java").read_text()
 ENTITY = (JAVA / "blockentity/TechFurnaceEntity.java").read_text()
 PHASE = (JAVA / "client/EnergyFlowPhase.java").read_text()
 RENDERER = (JAVA / "client/TechFurnaceEnergyRenderer.java").read_text()
+IRIS_GLOW = (JAVA / "client/IrisGlowAtlas.java").read_text()
 PARTICLES = (JAVA / "registry/ModParticles.java").read_text()
 PROVIDER = (JAVA / "client/TechFlameParticleProvider.java").read_text()
 CLIENT = (JAVA / "client/ClientEvents.java").read_text()
@@ -84,7 +85,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.44" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.45" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -126,7 +127,11 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
-assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 2
+assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
+assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
+assert "IrisApi.getInstance().isShaderPackInUse()" in IRIS_GLOW
+assert "RenderTypes.entityTranslucentEmissive(LOCATION, false)" in IRIS_GLOW
+assert "MipmapGenerator.generateMipLevels" in IRIS_GLOW
 assert ".withCull(true)" in RENDERER
 assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
 assert 'tintIndex != 0 && tintIndex != 1' in CLIENT
