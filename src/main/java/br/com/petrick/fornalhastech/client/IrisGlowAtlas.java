@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.TextureFormat;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.pipeline.IrisPipelines;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -28,8 +29,13 @@ import java.io.IOException;
 
 /** Supplies grayscale animation frames to Iris's emissive entity pass. */
 final class IrisGlowAtlas extends ReloadableTexture {
-    static final RenderPipeline EMISSIVE_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
-            .withLocation(id("pipeline/tech_furnace_iris_emissive"))
+    static final RenderPipeline EMISSIVE_PIPELINE = emissivePipeline("pipeline/tech_furnace_iris_emissive");
+    static final RenderPipeline ACTIVE_EMISSIVE_PIPELINE = emissivePipeline("pipeline/tech_furnace_iris_active");
+    static final RenderPipeline ACTIVE_RADIANCE_PIPELINE = emissivePipeline("pipeline/tech_furnace_iris_radiance");
+
+    private static RenderPipeline emissivePipeline(String location) {
+        return RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
+            .withLocation(id(location))
             .withShaderDefine("ALPHA_CUTOUT", 0.1F)
             .withShaderDefine("PER_FACE_LIGHTING")
             .withSampler("Sampler1")
@@ -37,6 +43,8 @@ final class IrisGlowAtlas extends ReloadableTexture {
             .withCull(false)
             .withDepthWrite(false)
             .build();
+    }
+
     private static final Identifier LOCATION = id("textures/generated/iris_glow");
     private static final int SIZE = 64;
     private static final int PADDING = 8;
@@ -53,10 +61,13 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int STEPS = 8;
     private static final int FRAMES = EnergyFlowPhase.FRAMES * STEPS;
     private static final int COLUMNS = 16;
-    private static final int WIDTH = COLUMNS * STRIDE;
+    private static final int PALETTE_WIDTH = COLUMNS * STRIDE;
+    private static final int WIDTH = 2 * PALETTE_WIDTH;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
     private static RenderType emissivePass;
+    private static RenderType activeEmissivePass;
+    private static RenderType activeRadiancePass;
 
     private IrisGlowAtlas() {
         super(LOCATION);
@@ -72,24 +83,41 @@ final class IrisGlowAtlas extends ReloadableTexture {
 
     static void registerPipeline(RegisterRenderPipelinesEvent event) {
         IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE);
+        // Use the shaderpack's unlit emissive program while burning. Its block-entity
+        // program applies world lighting again even to full-bright vertices.
+        IrisPipelines.assignPipeline(ACTIVE_EMISSIVE_PIPELINE, ShaderKey.ENTITIES_EYES);
         event.registerPipeline(EMISSIVE_PIPELINE);
+        event.registerPipeline(ACTIVE_EMISSIVE_PIPELINE);
+        IrisPipelines.assignPipeline(ACTIVE_RADIANCE_PIPELINE, ShaderKey.ENTITIES_EYES);
+        event.registerPipeline(ACTIVE_RADIANCE_PIPELINE);
     }
 
-    static RenderType renderType() {
+    static RenderType renderType(boolean lit) {
         if (emissivePass == null) {
             Minecraft.getInstance().getTextureManager().registerAndLoad(LOCATION, new IrisGlowAtlas());
-            emissivePass = RenderType.create("tech_furnace_iris_emissive", RenderSetup.builder(EMISSIVE_PIPELINE)
-                    .withTexture("Sampler0", LOCATION).useOverlay().sortOnUpload().createRenderSetup());
+            emissivePass = renderPass("tech_furnace_iris_emissive", EMISSIVE_PIPELINE);
+            activeEmissivePass = renderPass("tech_furnace_iris_active", ACTIVE_EMISSIVE_PIPELINE);
+            activeRadiancePass = renderPass("tech_furnace_iris_radiance", ACTIVE_RADIANCE_PIPELINE);
         }
-        return emissivePass;
+        return lit ? activeEmissivePass : emissivePass;
+    }
+
+    static RenderType activeRadiance() {
+        return activeRadiancePass;
+    }
+
+    private static RenderType renderPass(String name, RenderPipeline pipeline) {
+        return RenderType.create(name, RenderSetup.builder(pipeline)
+                .withTexture("Sampler0", LOCATION).useOverlay().sortOnUpload().createRenderSetup());
     }
 
     static int frame(int framePair, float blend) {
         return (framePair * STEPS + Math.round(blend * STEPS)) % FRAMES;
     }
 
-    static float u(int frame, float u) {
-        return (frame % COLUMNS * STRIDE + PADDING + u * SIZE) / WIDTH;
+    static float u(int frame, float u, boolean lit) {
+        int offset = lit ? PALETTE_WIDTH : 0;
+        return (offset + frame % COLUMNS * STRIDE + PADDING + u * SIZE) / WIDTH;
     }
 
     static float v(int frame, int face, float v) {
@@ -150,13 +178,18 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
                 // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
                 int gray = Math.round(0.48F * 255 + 0.52F * shade);
+                int activeGray = Math.round(0.82F * 255 + 0.18F * shade);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;
                 int alpha = inside ? ARGB.alpha(from) : 0;
                 // Keep transparent texels bright so filtering reduces coverage without dark fringes.
-                if (alpha == 0 && !corner && ARGB.alpha(from) == 0) gray = 235;
+                if (alpha == 0 && !corner && ARGB.alpha(from) == 0) {
+                    gray = 235;
+                    activeGray = 255;
+                }
                 atlas.setPixel(tileX + x, tileY + y, ARGB.color(alpha, gray, gray, gray));
+                atlas.setPixel(PALETTE_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, activeGray, activeGray, activeGray));
             }
         }
     }

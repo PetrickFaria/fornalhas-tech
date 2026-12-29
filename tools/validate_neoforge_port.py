@@ -87,7 +87,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.54" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.55" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -140,31 +140,52 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert len(corner_profiles) == 16
 
-# Both shapes use the same shades and masks regardless of the lighting mode.
+# Both shapes use the same RGB and grayscale animation curve for a given state.
 assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
+assert "mix(0.82, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
 assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
+assert "Math.round(0.82F * 255 + 0.18F * shade)" in IRIS_GLOW
 assert "glow = Color;" in GLOW_VERTEX and "Sampler2" not in GLOW_VERTEX
 assert "IDLE_GLOW_INTENSITY = 0.8F" in RENDERER
-assert "state.lit ? state.color : ARGB.scaleRGB(state.color, IDLE_GLOW_INTENSITY)" in RENDERER
+assert "lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY)" in RENDERER
+idle, active = [
+    RENDERER.split(f"static int {method}(int color)", 1)[1].split("};", 1)[0]
+    for method in ("glowColor", "activeGlowColor")
+]
+for index, (previous, burning) in enumerate(zip(
+        ("FF343E", "F3FCFF", "FFD221", "2DF76A", "24ECFF", "D4864B"),
+        ("FF2828", "FFFFFF", "FFDD00", "29FF32", "00E5FF", "E08C48")), start=1):
+    assert f"case {index} -> 0xFF{previous};" in idle
+    assert f"case {index} -> 0xFF{burning};" in active
+assert "default -> 0xFF000000" in idle and "default -> 0xFF000000" in active
+assert "if (!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return;" in RENDERER
 assert "state.lightCoords" not in RENDERER
 assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
 assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE)" in IRIS_GLOW
 assert "useLightmap" not in IRIS_GLOW
 assert ".withDepthWrite(false)" in IRIS_GLOW
 blend = (JAVA / "client/IrisChannelBlend.java").read_text()
-assert "pipeline == IrisGlowAtlas.EMISSIVE_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
+assert "pipeline == IrisGlowAtlas.EMISSIVE_PIPELINE || pipeline == IrisGlowAtlas.ACTIVE_EMISSIVE_PIPELINE" in blend
+assert "IrisGlowAtlas.shadersActive()" in blend
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
-assert "IrisGlowAtlas.renderType()" in RENDERER
+assert "IrisPipelines.assignPipeline(ACTIVE_EMISSIVE_PIPELINE, ShaderKey.ENTITIES_EYES)" in IRIS_GLOW
+assert "IrisGlowAtlas.renderType(lit)" in RENDERER
 assert "frame, face, color" in RENDERER
 assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
 assert ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)" in RENDERER.split("private static void drawIrisFace", 1)[1]
 for shades in panel_shades:
-    levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
-    assert max(levels) == 255 and max(levels) - min(levels) >= 30
+    idle_levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
+    active_levels = [round(0.82 * 255 + 0.18 * shade) for shade in shades]
+    assert max(idle_levels) == max(active_levels) == 255
+    assert max(idle_levels) - min(idle_levels) >= 30
+    assert min(idle_levels) < min(active_levels) < max(active_levels)
 
-assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
-assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
+assert "lit ? ACTIVE_FRAME_PAIRS : IDLE_FRAME_PAIRS" in RENDERER
+assert 'pipeline.withShaderDefine("ACTIVE_GLOW")' in RENDERER
+assert "collector.order(1).submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance()" in RENDERER
+assert "IrisPipelines.assignPipeline(ACTIVE_RADIANCE_PIPELINE, ShaderKey.ENTITIES_EYES)" in IRIS_GLOW
+assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE" in blend
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
 assert "IrisApi.getInstance().isShaderPackInUse()" in IRIS_GLOW
 assert "MipmapGenerator.generateMipLevels" in IRIS_GLOW
@@ -172,10 +193,9 @@ assert ".withCull(true)" in RENDERER
 assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
 assert 'tintIndex != 0 && tintIndex != 1' in CLIENT
 assert 'state.getValue(TechFurnaceBlock.CORE) ? state.getValue(TechFurnaceBlock.VISUAL_COLOR) : 0' in CLIENT
-assert 'return TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
+assert 'TechFurnaceEnergyRenderer.activeGlowColor(color) : TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
 
-# Color changes belong to the client lighting palette. Their hues remain close
-# to the original names, while value and saturation stay at least as high.
+# Keep the unscaled idle palette consistent with the original core colors.
 def glow_colors(source):
     return [tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
             for value in re.findall(r"case [1-6] -> 0xFF([0-9A-F]{6})", source)]
@@ -183,7 +203,7 @@ def glow_colors(source):
 def hsv(rgb):
     return rgb_to_hsv(*(channel / 255 for channel in rgb))
 
-before, after = glow_colors(BLOCK), glow_colors(RENDERER)
+before, after = glow_colors(BLOCK), glow_colors(idle)
 assert len(before) == len(after) == 6
 for (h0, s0, v0), (h1, s1, v1) in zip(map(hsv, before), map(hsv, after)):
     assert min(abs(h0 - h1), 1 - abs(h0 - h1)) <= 0.07

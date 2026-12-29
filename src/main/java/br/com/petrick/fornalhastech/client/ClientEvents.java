@@ -25,6 +25,7 @@ public class ClientEvents {
     @SubscribeEvent
     public static void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE);
+        event.registerPipeline(TechFurnaceEnergyRenderer.ACTIVE_GLOW_PIPELINE);
         if (ModList.get().isLoaded("iris")) {
             IrisGlowAtlas.registerPipeline(event);
         }
@@ -35,7 +36,8 @@ public class ClientEvents {
         event.register((state, level, pos, tintIndex) -> {
             if (tintIndex != 0 && tintIndex != 1) return 0xFFFFFFFF;
             int color = state.getValue(TechFurnaceBlock.CORE) ? state.getValue(TechFurnaceBlock.VISUAL_COLOR) : 0;
-            return TechFurnaceEnergyRenderer.glowColor(color);
+            return state.getValue(TechFurnaceBlock.LIT)
+                    ? TechFurnaceEnergyRenderer.activeGlowColor(color) : TechFurnaceEnergyRenderer.glowColor(color);
         }, ModBlocks.TECH_FURNACE.get());
     }
 

@@ -18,7 +18,11 @@ vec2 flowSample(vec2 uv) {
     vec4 current = textureLod(CurrentFrame, uv, 0.0);
     float next = textureLod(NextFrame, uv, 0.0).r;
     float shade = mix(current.r, next, glow.a);
-    return vec2(mix(0.48, 1.0, shade) * current.a, current.a);
+    #ifdef ACTIVE_GLOW
+        return vec2(mix(0.82, 1.0, shade) * current.a, current.a);
+    #else
+        return vec2(mix(0.48, 1.0, shade) * current.a, current.a);
+    #endif
 }
 
 vec2 cornerFlow(vec2 footprint, vec2 size) {

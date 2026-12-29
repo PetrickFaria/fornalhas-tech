@@ -56,9 +56,14 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static final float CORNER_LIGHT_DEPTH = 0.203125F;
     private static final float CORNER_FACE_RATIO = TechFurnaceBlock.CORNER_SIZE / CORNER_LIGHT_SIZE;
     private static final float IDLE_GLOW_INTENSITY = 0.8F;
+    private static final int IRIS_ACTIVE_RADIANCE = 153;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
-    static final RenderPipeline GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
-            .withLocation(id("pipeline/tech_furnace_glow"))
+    static final RenderPipeline GLOW_PIPELINE = glowPipeline(false);
+    static final RenderPipeline ACTIVE_GLOW_PIPELINE = glowPipeline(true);
+
+    private static RenderPipeline glowPipeline(boolean lit) {
+        var pipeline = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(id(lit ? "pipeline/tech_furnace_glow_active" : "pipeline/tech_furnace_glow"))
             .withVertexShader(GLOW_SHADER)
             .withFragmentShader(GLOW_SHADER)
             .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
@@ -67,9 +72,13 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             .withCull(true)
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .build();
-    private static final RenderType[] FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES];
+            .withBlend(BlendFunction.TRANSLUCENT);
+        if (lit) pipeline.withShaderDefine("ACTIVE_GLOW");
+        return pipeline.build();
+    }
+
+    private static final RenderType[] IDLE_FRAME_PAIRS = framePairs(GLOW_PIPELINE);
+    private static final RenderType[] ACTIVE_FRAME_PAIRS = framePairs(ACTIVE_GLOW_PIPELINE);
     private static final RenderType[] FIRE_PASSES = new RenderType[5];
     private static final float FIRE_LEFT = 4.50F / 16F;
     private static final float FIRE_RIGHT = 11.50F / 16F;
@@ -81,18 +90,23 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static final float FIRE_NEAR = 0.25F / 16F;
     private static final float[][] FIRE_UV = {{0,0},{1,0},{1,1},{0,1}};
     static {
-        for (int i = 0; i < FRAME_PAIRS.length; i++) {
-            int current = EnergyFlowPhase.FRAME_ORDER[i];
-            int next = EnergyFlowPhase.FRAME_ORDER[(i + 1) % FRAME_PAIRS.length];
-            FRAME_PAIRS[i] = RenderType.create("tech_furnace_glow", RenderSetup.builder(GLOW_PIPELINE)
-                    .withTexture("CurrentFrame", id("textures/block/energy_flow_" + current + ".png"))
-                    .withTexture("NextFrame", id("textures/block/energy_flow_" + next + ".png"))
-                    .createRenderSetup());
-        }
         for (int i = 0; i < FIRE_PASSES.length; i++) {
             FIRE_PASSES[i] = RenderTypes.entityTranslucentEmissive(id("textures/block/fire_panel_" + i + ".png"));
         }
         buildCornerQuads();
+    }
+
+    private static RenderType[] framePairs(RenderPipeline pipeline) {
+        var frames = new RenderType[EnergyFlowPhase.FRAMES];
+        for (int i = 0; i < frames.length; i++) {
+            int current = EnergyFlowPhase.FRAME_ORDER[i];
+            int next = EnergyFlowPhase.FRAME_ORDER[(i + 1) % frames.length];
+            frames[i] = RenderType.create("tech_furnace_glow", RenderSetup.builder(pipeline)
+                    .withTexture("CurrentFrame", id("textures/block/energy_flow_" + current + ".png"))
+                    .withTexture("NextFrame", id("textures/block/energy_flow_" + next + ".png"))
+                    .createRenderSetup());
+        }
+        return frames;
     }
 
     private static Identifier id(String path) {
@@ -107,6 +121,18 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             case 4 -> 0xFF2DF76A;
             case 5 -> 0xFF24ECFF;
             case 6 -> 0xFFD4864B;
+            default -> 0xFF000000;
+        };
+    }
+
+    static int activeGlowColor(int color) {
+        return switch (color) {
+            case 1 -> 0xFFFF2828;
+            case 2 -> 0xFFFFFFFF;
+            case 3 -> 0xFFFFDD00;
+            case 4 -> 0xFF29FF32;
+            case 5 -> 0xFF00E5FF;
+            case 6 -> 0xFFE08C48;
             default -> 0xFF000000;
         };
     }
@@ -191,7 +217,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         int phaseFrame = (int) phase;
         renderState.framePair = phaseFrame;
         renderState.blend = (float) (phase - phaseFrame);
-        renderState.color = glowColor(colorIndex);
+        renderState.color = lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY);
         renderState.lit = lit;
     }
 
@@ -203,9 +229,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                     (pose, out) -> drawFire(pose, out, facing));
         }
         if (state.framePair < 0) return;
-        // Leave headroom for a 25% increase while burning. Scaling every
-        // channel equally keeps the selected hue and avoids white clipping.
-        int color = state.lit ? state.color : ARGB.scaleRGB(state.color, IDLE_GLOW_INTENSITY);
+        int color = state.color;
+        boolean lit = state.lit;
         float blend = state.blend;
         float rotation = switch (facing) {
             case EAST -> -90F;
@@ -224,15 +249,23 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(),
-                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color));
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(lit),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, lit));
+                if (lit) {
+                    // Reinforce the same RGB in the shaderpack's HDR pass before tone mapping.
+                    // Both draws test scene depth without writing it and use the same coverage mask.
+                    int radiance = ARGB.color(IRIS_ACTIVE_RADIANCE, color);
+                    collector.order(1).submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
+                            (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, radiance, true));
+                }
             }
         } else {
             // Color alpha carries the interpolation fraction. Coverage comes from the texture mask.
             float r = ((color >> 16) & 255) / 255F;
             float g = ((color >> 8) & 255) / 255F;
             float b = (color & 255) / 255F;
-            collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
+            RenderType[] frames = lit ? ACTIVE_FRAME_PAIRS : IDLE_FRAME_PAIRS;
+            collector.submitCustomGeometry(poses, frames[state.framePair],
                     (pose, out) -> drawGlow(pose, out, r, g, b, blend));
         }
         poses.popPose();
@@ -293,23 +326,23 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color) {
+    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color, boolean lit) {
         // Move along the sight ray rather than along the face normal. This leaves
         // the projected outline intact and bounds the occlusion adjustment to 1/16 block.
         double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
         float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
         Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
         for (int face = 0; face < VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color);
+            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color, lit);
         }
         for (int face = 0; face < CORNER_VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
-                    frame, IrisGlowAtlas.CORNER, color);
+                    frame, IrisGlowAtlas.CORNER, color, lit);
         }
     }
 
     private static void drawIrisFace(PoseStack.Pose pose, Matrix4f matrix, VertexConsumer out, Vec3 eye,
-            float[][] quad, Direction normal, int frame, int tile, int color) {
+            float[][] quad, Direction normal, int frame, int tile, int color, boolean lit) {
         boolean panel = tile != IrisGlowAtlas.CORNER;
         int axis = normal.getAxis().ordinal();
         double cameraDepth = normal.getAxis().choose(eye.x, eye.y, eye.z);
@@ -325,7 +358,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             }
             out.addVertex(matrix, panel ? casing(p[0]) : p[0], panel ? casing(p[1]) : p[1], panel ? casing(p[2]) : p[2])
                     .setColor(color)
-                    .setUv(IrisGlowAtlas.u(frame, u), IrisGlowAtlas.v(frame, tile, v))
+                    .setUv(IrisGlowAtlas.u(frame, u, lit), IrisGlowAtlas.v(frame, tile, v))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(pose, normal.getStepX(), normal.getStepY(), normal.getStepZ());
         }
