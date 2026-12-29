@@ -147,15 +147,15 @@ assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
 assert "vec4(Color.rgb * intensity, Color.a)" in GLOW_VERTEX
 assert "texelFetch(Sampler2, UV2 / 16, 0)" in GLOW_VERTEX
 assert "state.lit ? LightTexture.FULL_BRIGHT : state.lightCoords" in RENDERER
+assert "state.lit ? LightTexture.pack(15, 0)" in RENDERER
 assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
-assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, AMBIENT_PIPELINE)" in IRIS_GLOW
-assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE)" in IRIS_GLOW
-assert "lensSetup(AMBIENT_PIPELINE).useLightmap()" in IRIS_GLOW
+assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, LENS_PIPELINE)" in IRIS_GLOW
+assert '.withTexture("Sampler0", LOCATION).useLightmap()' in IRIS_GLOW
 assert ".withDepthWrite(false)" in IRIS_GLOW
 blend = (JAVA / "client/IrisChannelBlend.java").read_text()
-assert "IrisGlowAtlas.isLensPipeline(pipeline) && IrisGlowAtlas.shadersActive()" in blend
+assert "pipeline == IrisGlowAtlas.LENS_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
-assert "IrisGlowAtlas.renderType(state.lit)" in RENDERER
+assert "IrisGlowAtlas.renderType()" in RENDERER
 assert "frame, face, color, light" in RENDERER
 assert "frame, IrisGlowAtlas.CORNER, color, light" in RENDERER
 for shades in panel_shades:

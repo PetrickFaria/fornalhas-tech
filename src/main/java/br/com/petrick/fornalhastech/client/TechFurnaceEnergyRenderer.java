@@ -223,8 +223,12 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(state.lit),
-                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, light));
+                // The active lens is lit by its own source. Adding full skylight
+                // on top overexposes its tint under daytime shaderpack lighting.
+                int irisLight = state.lit ? LightTexture.pack(15, 0)
+                        : LightTexture.pack(LightTexture.block(light), Math.min(12, LightTexture.sky(light)));
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, irisLight));
             }
         } else {
             // Color alpha carries the interpolation fraction. Coverage comes from the texture mask.

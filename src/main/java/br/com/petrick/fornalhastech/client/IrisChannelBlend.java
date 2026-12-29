@@ -9,7 +9,7 @@ public final class IrisChannelBlend {
     private IrisChannelBlend() {}
 
     public static void apply(RenderPipeline pipeline) {
-        if (IrisGlowAtlas.isLensPipeline(pipeline) && IrisGlowAtlas.shadersActive()) {
+        if (pipeline == IrisGlowAtlas.LENS_PIPELINE && IrisGlowAtlas.shadersActive()) {
             // Replace Iris's additive blend for this draw. Iris restores the state when the pass closes.
             ShaderBlend.ALPHA.apply();
         }
