@@ -26,7 +26,7 @@ public class ClientEvents {
     public static void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE);
         if (ModList.get().isLoaded("iris")) {
-            IrisGlowAtlas.registerPipeline(event);
+            IrisGlowAtlas.registerPipelines(event);
         }
     }
 
