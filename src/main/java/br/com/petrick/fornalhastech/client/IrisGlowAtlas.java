@@ -1,6 +1,8 @@
 package br.com.petrick.fornalhastech.client;
 
 import br.com.petrick.fornalhastech.FornalhasTech;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.AddressMode;
@@ -8,7 +10,10 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.TextureFormat;
 import net.irisshaders.iris.api.v0.IrisApi;
+import net.irisshaders.iris.pipeline.IrisPipelines;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.MipmapGenerator;
@@ -18,11 +23,21 @@ import net.minecraft.client.renderer.texture.TextureContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.ARGB;
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 import java.io.IOException;
 
-/** Supplies ordinary texture and vertex data to Iris's emissive entity pass. */
+/** Supplies grayscale animation and coverage to Iris's emissive entity pass. */
 final class IrisGlowAtlas extends ReloadableTexture {
+    static final RenderPipeline CHANNEL_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
+            .withLocation(id("pipeline/tech_furnace_iris_channels"))
+            .withShaderDefine("ALPHA_CUTOUT", 0.1F)
+            .withShaderDefine("PER_FACE_LIGHTING")
+            .withSampler("Sampler1")
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withCull(false)
+            .withDepthWrite(false)
+            .build();
     private static final Identifier LOCATION = id("textures/generated/iris_glow");
     private static final int SIZE = 64;
     private static final int PADDING = 8;
@@ -42,9 +57,8 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int WIDTH = COLUMNS * STRIDE;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
-    // Match the channel brightness curve in tech_furnace_glow.fsh.
-    private static final float PANEL_MINIMUM_BRIGHTNESS = 0.76F;
-    private static RenderType renderType;
+    private static RenderType cornerRenderType;
+    private static RenderType channelRenderType;
 
     private IrisGlowAtlas() {
         super(LOCATION);
@@ -58,12 +72,23 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return IrisApi.getInstance().isRenderingShadowPass();
     }
 
-    static RenderType renderType() {
-        if (renderType == null) {
+    static void registerChannelPipeline(RegisterRenderPipelinesEvent event) {
+        IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, CHANNEL_PIPELINE);
+        event.registerPipeline(CHANNEL_PIPELINE);
+    }
+
+    static RenderType renderType(boolean corners) {
+        if (cornerRenderType == null) {
             Minecraft.getInstance().getTextureManager().registerAndLoad(LOCATION, new IrisGlowAtlas());
-            renderType = RenderTypes.entityTranslucentEmissive(LOCATION, false);
+            cornerRenderType = RenderTypes.entityTranslucentEmissive(LOCATION, false);
+            channelRenderType = RenderType.create("tech_furnace_iris_channels",
+                    RenderSetup.builder(CHANNEL_PIPELINE)
+                            .withTexture("Sampler0", LOCATION)
+                            .useOverlay()
+                            .sortOnUpload()
+                            .createRenderSetup());
         }
-        return renderType;
+        return corners ? cornerRenderType : channelRenderType;
     }
 
     static int frame(int framePair, float blend) {
@@ -80,22 +105,6 @@ final class IrisGlowAtlas extends ReloadableTexture {
 
     static float cornerUv(float coordinate) {
         return (CORNER_START + coordinate * CORNER_PIXELS) / SIZE;
-    }
-
-    static int channelColor(int color) {
-        int red = ARGB.red(color);
-        int green = ARGB.green(color);
-        int blue = ARGB.blue(color);
-        int peak = Math.max(red, Math.max(green, blue));
-        int minimum = Math.min(red, Math.min(green, blue));
-        if (peak == minimum) return color;
-        // Compensate for the wider channels looking washed out in shader packs.
-        // Keep the peak component and increase saturation at a constant hue.
-        float gain = Math.min(1.14F, peak / (float) (peak - minimum));
-        return ARGB.color(ARGB.alpha(color),
-                Math.round(peak - (peak - red) * gain),
-                Math.round(peak - (peak - green) * gain),
-                Math.round(peak - (peak - blue) * gain));
     }
 
     @Override
@@ -146,9 +155,8 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 int from = current[sample];
                 int to = next[sample];
                 float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
-                int gray = Math.round(corner
-                        ? 0.48F * 255 + 0.52F * shade
-                        : PANEL_MINIMUM_BRIGHTNESS * 255 + (1F - PANEL_MINIMUM_BRIGHTNESS) * shade);
+                // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
+                int gray = Math.round(0.48F * 255 + 0.52F * shade);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;

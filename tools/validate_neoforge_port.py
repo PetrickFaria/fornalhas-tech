@@ -86,7 +86,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.50" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.51" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -139,24 +139,27 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert len(corner_profiles) == 16
 
-# The two rendering paths lift the dimmer phases of the channels, with the
-# existing corner curve, mask coverage and animation frames still in use.
-panel_floor = float(re.search(r"minimumBrightness = ([\d.]+);", GLOW_FRAGMENT).group(1))
-iris_panel_floor = float(re.search(r"PANEL_MINIMUM_BRIGHTNESS = ([\d.]+)F;", IRIS_GLOW).group(1))
-assert 0.48 < panel_floor == iris_panel_floor < 1
-assert "mix(minimumBrightness, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
-assert len(re.findall(r"flowSample\(.*? / size, 0\.48\)", GLOW_FRAGMENT)) == 2
-assert "? 0.48F * 255 + 0.52F * shade" in IRIS_GLOW
-assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
-assert "frame, face, channelColor" in RENDERER
+# Shade is a scalar shared by the two shapes and alpha only describes coverage.
+# Keep the corners in their original pass and submit the channels to the ordinary alpha pass.
+assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
+assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
+assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
+assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
+assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, CHANNEL_PIPELINE)" in IRIS_GLOW
+assert ".withDepthWrite(false)" in IRIS_GLOW
+blend = (JAVA / "client/IrisChannelBlend.java").read_text()
+assert "pipeline == IrisGlowAtlas.CHANNEL_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
+assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
+assert "corners ? cornerRenderType : channelRenderType" in IRIS_GLOW
+for corners in ("true", "false"):
+    assert f"IrisGlowAtlas.renderType({corners})" in RENDERER
+    assert f"frame, color, {corners}" in RENDERER
 for shades in panel_shades:
-    original = [round(0.48 * 255 + 0.52 * shade) for shade in sorted(shades)]
-    boosted = [round(panel_floor * 255 + (1 - panel_floor) * shade) for shade in sorted(shades)]
-    assert all(a >= b for a, b in zip(boosted, original)) and boosted[0] > original[0]
-    assert boosted[-1] == 255 and boosted[-1] - boosted[0] >= 15
+    shades = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
+    assert max(shades) == 255 and max(shades) - min(shades) >= 30
 
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
-assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
+assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 4
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
 assert "IrisApi.getInstance().isShaderPackInUse()" in IRIS_GLOW
 assert "RenderTypes.entityTranslucentEmissive(LOCATION, false)" in IRIS_GLOW
@@ -181,17 +184,6 @@ assert len(before) == len(after) == 6
 for (h0, s0, v0), (h1, s1, v1) in zip(map(hsv, before), map(hsv, after)):
     assert min(abs(h0 - h1), 1 - abs(h0 - h1)) <= 0.07
     assert s1 >= s0 and v1 >= v0
-
-iris_chroma_gain = float(re.search(r"Math\.min\(([\d.]+)F, peak /", IRIS_GLOW).group(1))
-assert "IrisGlowAtlas.channelColor(color)" in RENDERER
-for rgb in after:
-    h, s, v = hsv(rgb)
-    peak = max(rgb)
-    gain = min(iris_chroma_gain, peak / (peak - min(rgb)))
-    mapped = [round(peak - (peak - c) * gain) for c in rgb]
-    hue, saturation, brightness = hsv(mapped)
-    assert saturation >= s and brightness == v
-    assert min(abs(hue - h), 1 - abs(hue - h)) < 0.01
 
 # Reduce the corner side length by 10% while keeping the 1.0.39 exterior planes.
 dimensions = {

@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "br.com.petrick.fornalhastech.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["IrisChannelBlendMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -218,8 +218,10 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(),
-                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color));
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(false),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, false));
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(true),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, true));
             }
         } else {
             // Color alpha carries the interpolation fraction. Coverage comes from the texture mask.
@@ -287,19 +289,17 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color) {
+    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color, boolean corners) {
         // Move along the sight ray rather than along the face normal. This leaves
         // the projected outline intact and bounds the occlusion adjustment to 1/16 block.
         double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
         float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
         Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
-        int channelColor = IrisGlowAtlas.channelColor(color);
-        for (int face = 0; face < VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, channelColor);
-        }
-        for (int face = 0; face < CORNER_VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
-                    frame, IrisGlowAtlas.CORNER, color);
+        float[][][] faces = corners ? CORNER_VERTICES : VERTICES;
+        Direction[] normals = corners ? CORNER_NORMALS : PANEL_NORMALS;
+        for (int face = 0; face < faces.length; face++) {
+            int tile = corners ? IrisGlowAtlas.CORNER : face;
+            drawIrisFace(pose, depthAdjusted, out, eye, faces[face], normals[face], frame, tile, color);
         }
     }
 

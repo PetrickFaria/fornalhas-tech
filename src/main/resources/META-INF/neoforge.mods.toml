@@ -7,6 +7,8 @@ version="${version}"
 displayName="Fornalhas Tech"
 authors="Petrick Faria"
 description='''Uma fornalha modular com núcleos progressivos e modos de alto-forno e defumador.'''
+[[mixins]]
+config="fornalhastech.mixins.json"
 [[dependencies.fornalhastech]]
 modId="neoforge"
 type="required"

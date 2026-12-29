@@ -8,6 +8,7 @@ import br.com.petrick.fornalhastech.registry.ModParticles;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
@@ -24,6 +25,9 @@ public class ClientEvents {
     @SubscribeEvent
     public static void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE);
+        if (ModList.get().isLoaded("iris")) {
+            IrisGlowAtlas.registerChannelPipeline(event);
+        }
     }
 
     @SubscribeEvent
