@@ -6,10 +6,7 @@
 
 in vec3 Position;
 in vec2 UV0;
-in ivec2 UV2;
 in vec4 Color;
-
-uniform sampler2D Sampler2;
 
 out vec2 texCoord;
 flat out vec4 glow;
@@ -29,10 +26,7 @@ void main() {
         gl_Position.z -= depthShift * gl_Position.w;
     }
     texCoord = UV0;
-    // The lightmap controls only intensity, so the lens keeps its selected hue.
-    vec3 light = texelFetch(Sampler2, UV2 / 16, 0).rgb;
-    float intensity = all(equal(UV2, ivec2(240))) ? 1.0 : dot(light, vec3(0.2126, 0.7152, 0.0722));
-    glow = vec4(Color.rgb * intensity, Color.a);
+    glow = Color;
     sphericalDistance = fog_spherical_distance(Position);
     cylindricalDistance = fog_cylindrical_distance(Position);
 }

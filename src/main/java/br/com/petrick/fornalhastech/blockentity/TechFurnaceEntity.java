@@ -83,12 +83,22 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     // Existing core progression values are retained as cooking-speed multipliers.
     private static final int[] SPEED = {1, 2, 3, 5, 7, 9, 11};
 
+    private boolean checkedIdleLight;
+
     public TechFurnaceEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.TECH_FURNACE.get(), pos, state);
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, TechFurnaceEntity furnace) {
         if (level.isClientSide()) return;
+
+        if (!furnace.checkedIdleLight) {
+            furnace.checkedIdleLight = true;
+            // Older chunks may still contain block light from colored idle furnaces.
+            if (!state.getValue(TechFurnaceBlock.LIT) && state.getValue(TechFurnaceBlock.VISUAL_COLOR) > 0) {
+                level.getChunkSource().getLightEngine().checkBlock(pos);
+            }
+        }
 
         furnace.normalizeSpecialStacks();
         furnace.returnOverflow();

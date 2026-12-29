@@ -87,7 +87,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.53" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.54" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -144,21 +144,21 @@ assert len(corner_profiles) == 16
 assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
 assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
-assert "vec4(Color.rgb * intensity, Color.a)" in GLOW_VERTEX
-assert "texelFetch(Sampler2, UV2 / 16, 0)" in GLOW_VERTEX
-assert "state.lit ? LightTexture.FULL_BRIGHT : state.lightCoords" in RENDERER
-assert "state.lit ? color : ARGB.scaleRGB(color," in RENDERER
+assert "glow = Color;" in GLOW_VERTEX and "Sampler2" not in GLOW_VERTEX
+assert "IDLE_GLOW_INTENSITY = 0.8F" in RENDERER
+assert "state.lit ? state.color : ARGB.scaleRGB(state.color, IDLE_GLOW_INTENSITY)" in RENDERER
+assert "state.lightCoords" not in RENDERER
 assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
-assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, AMBIENT_PIPELINE)" in IRIS_GLOW
 assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE)" in IRIS_GLOW
-assert "lensSetup(AMBIENT_PIPELINE).useLightmap()" in IRIS_GLOW
+assert "useLightmap" not in IRIS_GLOW
 assert ".withDepthWrite(false)" in IRIS_GLOW
 blend = (JAVA / "client/IrisChannelBlend.java").read_text()
-assert "IrisGlowAtlas.isLensPipeline(pipeline) && IrisGlowAtlas.shadersActive()" in blend
+assert "pipeline == IrisGlowAtlas.EMISSIVE_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
-assert "IrisGlowAtlas.renderType(state.lit)" in RENDERER
-assert "frame, face, color, light" in RENDERER
-assert "frame, IrisGlowAtlas.CORNER, color, light" in RENDERER
+assert "IrisGlowAtlas.renderType()" in RENDERER
+assert "frame, face, color" in RENDERER
+assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
+assert ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)" in RENDERER.split("private static void drawIrisFace", 1)[1]
 for shades in panel_shades:
     levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
     assert max(levels) == 255 and max(levels) - min(levels) >= 30
@@ -319,7 +319,9 @@ for model_path in (ASSETS / "models/block").glob("tech_furnace*.json"):
 # with setBlock flags 3 and the selection is persisted in the block entity NBT.
 assert re.search(r"FurnaceLightLevel\.get\(\s*\w+\.getValue\(TechFurnaceBlock\.VISUAL_COLOR\)", BLOCKS)
 assert "public static int get(int visualColor, boolean burning)" in LIGHT
-assert "boolean coloredAppearance = visualColor > 0" in LIGHT
+assert "if (!burning) return 0;" in LIGHT
+assert "return visualColor > 0 ? 15 : 10;" in LIGHT
+assert "level.getChunkSource().getLightEngine().checkBlock(pos)" in ENTITY
 assert "TechFurnaceBlock.VISUAL_COLOR, furnace.effectiveVisualColor()" in ENTITY
 assert "TechFurnaceBlock.VISUAL_COLOR, effectiveVisualColor()" in ENTITY
 assert "level.setBlock(worldPosition, next, 3)" in ENTITY
@@ -551,4 +553,22 @@ voxels = {(x, y, z) for x in range(9) for y in range(9) for z in range(9)
           if (x - 4)**2 + (y - 4)**2 + (z - 4)**2 <= 19}
 assert surface == {(face, *pos) for pos in voxels for face, (axis, sign) in directions.items()
                    if tuple(value + (sign if i == axis else 0) for i, value in enumerate(pos)) not in voxels}
-print("Checks passed: furnace geometry, black appearance, light passes, masks, particles, core models and sprites.")
+modules = []
+for name in ("module_blast_furnace", "module_smoker"):
+    size, sprite = rgba_png(item_textures / f"{name}.png")
+    assert size == (16, 16)
+    for y in range(16):
+        for x in range(16):
+            pixel = sprite[y * 16 + x]
+            assert pixel == sprite[y * 16 + 15 - x], (name, x, y)
+            if x in (0, 15) or y in (0, 15):
+                assert pixel[3] == 0
+            elif x in range(3, 13) and y in range(3, 13):
+                assert pixel[3] == 255
+    modules.append(sprite)
+for y in range(16):
+    for x in range(16):
+        if x not in range(3, 13) or y not in range(3, 13):
+            assert modules[0][y * 16 + x] == modules[1][y * 16 + x]
+assert modules[0] != modules[1]
+print("Checks passed: furnace geometry, emissions, masks, core models, original core sprites and module frames.")

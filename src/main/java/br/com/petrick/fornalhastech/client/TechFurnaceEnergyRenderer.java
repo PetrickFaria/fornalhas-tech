@@ -55,15 +55,15 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static final float CORNER_LIGHT_SIZE = 1.3724885F;
     private static final float CORNER_LIGHT_DEPTH = 0.203125F;
     private static final float CORNER_FACE_RATIO = TechFurnaceBlock.CORNER_SIZE / CORNER_LIGHT_SIZE;
+    private static final float IDLE_GLOW_INTENSITY = 0.8F;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
     static final RenderPipeline GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
             .withLocation(id("pipeline/tech_furnace_glow"))
             .withVertexShader(GLOW_SHADER)
             .withFragmentShader(GLOW_SHADER)
-            .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
             .withSampler("CurrentFrame")
             .withSampler("NextFrame")
-            .withSampler("Sampler2")
             .withCull(true)
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
@@ -87,7 +87,6 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             FRAME_PAIRS[i] = RenderType.create("tech_furnace_glow", RenderSetup.builder(GLOW_PIPELINE)
                     .withTexture("CurrentFrame", id("textures/block/energy_flow_" + current + ".png"))
                     .withTexture("NextFrame", id("textures/block/energy_flow_" + next + ".png"))
-                    .useLightmap()
                     .createRenderSetup());
         }
         for (int i = 0; i < FIRE_PASSES.length; i++) {
@@ -204,9 +203,10 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                     (pose, out) -> drawFire(pose, out, facing));
         }
         if (state.framePair < 0) return;
-        int color = state.color;
+        // Leave headroom for a 25% increase while burning. Scaling every
+        // channel equally keeps the selected hue and avoids white clipping.
+        int color = state.lit ? state.color : ARGB.scaleRGB(state.color, IDLE_GLOW_INTENSITY);
         float blend = state.blend;
-        int light = state.lit ? LightTexture.FULL_BRIGHT : state.lightCoords;
         float rotation = switch (facing) {
             case EAST -> -90F;
             case SOUTH -> -180F;
@@ -224,11 +224,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
-                // An unpowered lens reflects a portion of the shaderpack's scene
-                // lighting. The powered lens keeps the palette's emissive RGB.
-                int irisColor = state.lit ? color : ARGB.scaleRGB(color, 0.72F);
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(state.lit),
-                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, irisColor, light));
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(),
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color));
             }
         } else {
             // Color alpha carries the interpolation fraction. Coverage comes from the texture mask.
@@ -236,7 +233,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             float g = ((color >> 8) & 255) / 255F;
             float b = (color & 255) / 255F;
             collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
-                    (pose, out) -> drawGlow(pose, out, r, g, b, blend, light));
+                    (pose, out) -> drawGlow(pose, out, r, g, b, blend));
         }
         poses.popPose();
     }
@@ -278,12 +275,12 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void drawGlow(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float blend, int light) {
+    private static void drawGlow(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float blend) {
         for (int face = 0; face < VERTICES.length; face++) {
             for (int vertex = 0; vertex < 4; vertex++) {
                 float[] p = VERTICES[face][vertex];
                 out.addVertex(pose, casing(p[0]), casing(p[1]), casing(p[2])).setColor(r, g, b, blend)
-                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / VERTICES.length).setLight(light);
+                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / VERTICES.length);
             }
         }
         for (float[][] face : CORNER_VERTICES) {
@@ -291,28 +288,28 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 float[] p = face[vertex];
                 // Negative V reserves these coordinates for the corner mask.
                 out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, blend)
-                    .setUv(cornerCoordinate(UV[vertex][0]), cornerCoordinate(UV[vertex][1]) - 3F).setLight(light);
+                    .setUv(cornerCoordinate(UV[vertex][0]), cornerCoordinate(UV[vertex][1]) - 3F);
             }
         }
     }
 
-    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color, int light) {
+    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color) {
         // Move along the sight ray rather than along the face normal. This leaves
         // the projected outline intact and bounds the occlusion adjustment to 1/16 block.
         double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
         float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
         Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
         for (int face = 0; face < VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color, light);
+            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color);
         }
         for (int face = 0; face < CORNER_VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
-                    frame, IrisGlowAtlas.CORNER, color, light);
+                    frame, IrisGlowAtlas.CORNER, color);
         }
     }
 
     private static void drawIrisFace(PoseStack.Pose pose, Matrix4f matrix, VertexConsumer out, Vec3 eye,
-            float[][] quad, Direction normal, int frame, int tile, int color, int light) {
+            float[][] quad, Direction normal, int frame, int tile, int color) {
         boolean panel = tile != IrisGlowAtlas.CORNER;
         int axis = normal.getAxis().ordinal();
         double cameraDepth = normal.getAxis().choose(eye.x, eye.y, eye.z);
@@ -329,7 +326,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             out.addVertex(matrix, panel ? casing(p[0]) : p[0], panel ? casing(p[1]) : p[1], panel ? casing(p[2]) : p[2])
                     .setColor(color)
                     .setUv(IrisGlowAtlas.u(frame, u), IrisGlowAtlas.v(frame, tile, v))
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
+                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(pose, normal.getStepX(), normal.getStepY(), normal.getStepZ());
         }
     }

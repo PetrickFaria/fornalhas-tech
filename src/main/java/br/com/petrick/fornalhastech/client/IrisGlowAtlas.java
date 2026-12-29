@@ -26,15 +26,10 @@ import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 import java.io.IOException;
 
-/** Supplies identical grayscale animation frames to Iris's ambient and emissive passes. */
+/** Supplies grayscale animation frames to Iris's emissive entity pass. */
 final class IrisGlowAtlas extends ReloadableTexture {
-    private static final RenderPipeline AMBIENT_PIPELINE = lensPipeline(RenderPipelines.ENTITY_SNIPPET, "ambient");
-    private static final RenderPipeline EMISSIVE_PIPELINE = lensPipeline(RenderPipelines.ENTITY_EMISSIVE_SNIPPET, "emissive");
-    private static final Identifier LOCATION = id("textures/generated/iris_glow");
-
-    private static RenderPipeline lensPipeline(RenderPipeline.Snippet snippet, String name) {
-        return RenderPipeline.builder(snippet)
-            .withLocation(id("pipeline/tech_furnace_iris_" + name))
+    static final RenderPipeline EMISSIVE_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
+            .withLocation(id("pipeline/tech_furnace_iris_emissive"))
             .withShaderDefine("ALPHA_CUTOUT", 0.1F)
             .withShaderDefine("PER_FACE_LIGHTING")
             .withSampler("Sampler1")
@@ -42,7 +37,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
             .withCull(false)
             .withDepthWrite(false)
             .build();
-    }
+    private static final Identifier LOCATION = id("textures/generated/iris_glow");
     private static final int SIZE = 64;
     private static final int PADDING = 8;
     private static final int STRIDE = SIZE + 2 * PADDING;
@@ -61,7 +56,6 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int WIDTH = COLUMNS * STRIDE;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
-    private static RenderType ambientPass;
     private static RenderType emissivePass;
 
     private IrisGlowAtlas() {
@@ -76,28 +70,18 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return IrisApi.getInstance().isRenderingShadowPass();
     }
 
-    static void registerPipelines(RegisterRenderPipelinesEvent event) {
-        IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, AMBIENT_PIPELINE);
+    static void registerPipeline(RegisterRenderPipelinesEvent event) {
         IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE);
-        event.registerPipeline(AMBIENT_PIPELINE);
         event.registerPipeline(EMISSIVE_PIPELINE);
     }
 
-    static boolean isLensPipeline(RenderPipeline pipeline) {
-        return pipeline == AMBIENT_PIPELINE || pipeline == EMISSIVE_PIPELINE;
-    }
-
-    static RenderType renderType(boolean lit) {
-        if (ambientPass == null) {
+    static RenderType renderType() {
+        if (emissivePass == null) {
             Minecraft.getInstance().getTextureManager().registerAndLoad(LOCATION, new IrisGlowAtlas());
-            ambientPass = RenderType.create("tech_furnace_iris_ambient", lensSetup(AMBIENT_PIPELINE).useLightmap().createRenderSetup());
-            emissivePass = RenderType.create("tech_furnace_iris_emissive", lensSetup(EMISSIVE_PIPELINE).createRenderSetup());
+            emissivePass = RenderType.create("tech_furnace_iris_emissive", RenderSetup.builder(EMISSIVE_PIPELINE)
+                    .withTexture("Sampler0", LOCATION).useOverlay().sortOnUpload().createRenderSetup());
         }
-        return lit ? emissivePass : ambientPass;
-    }
-
-    private static RenderSetup.RenderSetupBuilder lensSetup(RenderPipeline pipeline) {
-        return RenderSetup.builder(pipeline).withTexture("Sampler0", LOCATION).useOverlay().sortOnUpload();
+        return emissivePass;
     }
 
     static int frame(int framePair, float blend) {

@@ -5,9 +5,9 @@ public class FurnaceLightLevelTest {
    boolean colored=appearance>0;
    int off=FurnaceLightLevel.get(appearance,false);
    int on=FurnaceLightLevel.get(appearance,true);
-   int expectedOff=colored?10:0, expectedOn=colored?15:10;
-   if(off!=expectedOff || on!=expectedOn) throw new AssertionError("appearance="+appearance+" got "+off+"/"+on);
+   int expectedOn=colored?15:10;
+   if(off!=0 || on!=expectedOn) throw new AssertionError("appearance="+appearance+" got "+off+"/"+on);
   }
-  System.out.println("PASS: empty appearance emits 0/10; all six colored appearances emit 10/15.");
+  System.out.println("PASS: idle furnaces cast no light; burning furnaces retain light levels 10 and 15.");
  }
 }

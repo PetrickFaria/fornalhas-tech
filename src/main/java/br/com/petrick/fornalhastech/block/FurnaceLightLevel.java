@@ -1,11 +1,11 @@
 package br.com.petrick.fornalhastech.block;
 
-/** Approved block-light levels based on selected visual appearance and active fuel burn. */
+/** Light cast into the world by an actively burning furnace. */
 public final class FurnaceLightLevel {
     private FurnaceLightLevel() {}
     public static int get(int visualColor, boolean burning) {
-        boolean coloredAppearance = visualColor > 0;
-        return coloredAppearance ? (burning ? 15 : 10) : (burning ? 10 : 0);
+        if (!burning) return 0;
+        return visualColor > 0 ? 15 : 10;
     }
 }
 
