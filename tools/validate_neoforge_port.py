@@ -20,6 +20,7 @@ ENTITY = (JAVA / "blockentity/TechFurnaceEntity.java").read_text()
 PHASE = (JAVA / "client/EnergyFlowPhase.java").read_text()
 RENDERER = (JAVA / "client/TechFurnaceEnergyRenderer.java").read_text()
 IRIS_GLOW = (JAVA / "client/IrisGlowAtlas.java").read_text()
+GLOW_FRAGMENT = (ASSETS / "shaders/core/tech_furnace_glow.fsh").read_text()
 PARTICLES = (JAVA / "registry/ModParticles.java").read_text()
 PROVIDER = (JAVA / "client/TechFlameParticleProvider.java").read_text()
 CLIENT = (JAVA / "client/ClientEvents.java").read_text()
@@ -85,7 +86,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.49" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.50" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -117,6 +118,7 @@ new_hashes = {
 }
 flow_mask = None
 corner_profiles = set()
+panel_shades = [set() for _ in range(5)]
 for i, expected in {**old_hashes, **new_hashes}.items():
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
     assert sha(image) == expected, (i, sha(image))
@@ -130,9 +132,29 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     profile = tuple(pixel[0] for pixel in strip)
     assert len(set(profile)) > 1, ("corner has no spatial flow", i)
     corner_profiles.add(profile)
+    for face, shades in enumerate(panel_shades):
+        start = face * 64 * 64
+        shades.update(pixel[0] for pixel in frame[start:start + 64 * 64] if pixel[3] == 255)
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert len(corner_profiles) == 16
+
+# The two rendering paths lift the dimmer phases of the channels, with the
+# existing corner curve, mask coverage and animation frames still in use.
+panel_floor = float(re.search(r"minimumBrightness = ([\d.]+);", GLOW_FRAGMENT).group(1))
+iris_panel_floor = float(re.search(r"PANEL_MINIMUM_BRIGHTNESS = ([\d.]+)F;", IRIS_GLOW).group(1))
+assert 0.48 < panel_floor == iris_panel_floor < 1
+assert "mix(minimumBrightness, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
+assert len(re.findall(r"flowSample\(.*? / size, 0\.48\)", GLOW_FRAGMENT)) == 2
+assert "? 0.48F * 255 + 0.52F * shade" in IRIS_GLOW
+assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
+assert "frame, face, channelColor" in RENDERER
+for shades in panel_shades:
+    original = [round(0.48 * 255 + 0.52 * shade) for shade in sorted(shades)]
+    boosted = [round(panel_floor * 255 + (1 - panel_floor) * shade) for shade in sorted(shades)]
+    assert all(a >= b for a, b in zip(boosted, original)) and boosted[0] > original[0]
+    assert boosted[-1] == 255 and boosted[-1] - boosted[0] >= 15
+
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
@@ -148,14 +170,28 @@ assert 'return TechFurnaceEnergyRenderer.glowColor(color)' in CLIENT
 # Color changes belong to the client lighting palette. Their hues remain close
 # to the original names, while value and saturation stay at least as high.
 def glow_colors(source):
-    return [rgb_to_hsv(*(int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+    return [tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
             for value in re.findall(r"case [1-6] -> 0xFF([0-9A-F]{6})", source)]
+
+def hsv(rgb):
+    return rgb_to_hsv(*(channel / 255 for channel in rgb))
 
 before, after = glow_colors(BLOCK), glow_colors(RENDERER)
 assert len(before) == len(after) == 6
-for (h0, s0, v0), (h1, s1, v1) in zip(before, after):
+for (h0, s0, v0), (h1, s1, v1) in zip(map(hsv, before), map(hsv, after)):
     assert min(abs(h0 - h1), 1 - abs(h0 - h1)) <= 0.07
     assert s1 >= s0 and v1 >= v0
+
+iris_chroma_gain = float(re.search(r"Math\.min\(([\d.]+)F, peak /", IRIS_GLOW).group(1))
+assert "IrisGlowAtlas.channelColor(color)" in RENDERER
+for rgb in after:
+    h, s, v = hsv(rgb)
+    peak = max(rgb)
+    gain = min(iris_chroma_gain, peak / (peak - min(rgb)))
+    mapped = [round(peak - (peak - c) * gain) for c in rgb]
+    hue, saturation, brightness = hsv(mapped)
+    assert saturation >= s and brightness == v
+    assert min(abs(hue - h), 1 - abs(hue - h)) < 0.01
 
 # Reduce the corner side length by 10% while keeping the 1.0.39 exterior planes.
 dimensions = {

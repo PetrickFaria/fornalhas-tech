@@ -293,8 +293,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
         float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
         Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
+        int channelColor = IrisGlowAtlas.channelColor(color);
         for (int face = 0; face < VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color);
+            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, channelColor);
         }
         for (int face = 0; face < CORNER_VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],

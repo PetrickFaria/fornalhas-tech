@@ -42,6 +42,8 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int WIDTH = COLUMNS * STRIDE;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
+    // Match the channel brightness curve in tech_furnace_glow.fsh.
+    private static final float PANEL_MINIMUM_BRIGHTNESS = 0.76F;
     private static RenderType renderType;
 
     private IrisGlowAtlas() {
@@ -78,6 +80,22 @@ final class IrisGlowAtlas extends ReloadableTexture {
 
     static float cornerUv(float coordinate) {
         return (CORNER_START + coordinate * CORNER_PIXELS) / SIZE;
+    }
+
+    static int channelColor(int color) {
+        int red = ARGB.red(color);
+        int green = ARGB.green(color);
+        int blue = ARGB.blue(color);
+        int peak = Math.max(red, Math.max(green, blue));
+        int minimum = Math.min(red, Math.min(green, blue));
+        if (peak == minimum) return color;
+        // Compensate for the wider channels looking washed out in shader packs.
+        // Keep the peak component and increase saturation at a constant hue.
+        float gain = Math.min(1.14F, peak / (float) (peak - minimum));
+        return ARGB.color(ARGB.alpha(color),
+                Math.round(peak - (peak - red) * gain),
+                Math.round(peak - (peak - green) * gain),
+                Math.round(peak - (peak - blue) * gain));
     }
 
     @Override
@@ -128,7 +146,9 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 int from = current[sample];
                 int to = next[sample];
                 float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
-                int gray = Math.round(0.48F * 255 + 0.52F * shade);
+                int gray = Math.round(corner
+                        ? 0.48F * 255 + 0.52F * shade
+                        : PANEL_MINIMUM_BRIGHTNESS * 255 + (1F - PANEL_MINIMUM_BRIGHTNESS) * shade);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;
