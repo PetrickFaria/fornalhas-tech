@@ -1,0 +1,22 @@
+{
+  "item.fornalhastech.upgrade_fuel_iron": "Iron Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_fuel_gold": "Gold Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_fuel_emerald": "Emerald Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_fuel_diamond": "Diamond Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_fuel_netherite": "Netherite Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_iron": "Iron Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_gold": "Gold Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_emerald": "Emerald Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_diamond": "Diamond Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_netherite": "Netherite Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_generator_iron": "Iron Power Generation Upgrade",
+  "item.fornalhastech.upgrade_generator_gold": "Gold Power Generation Upgrade",
+  "item.fornalhastech.upgrade_generator_emerald": "Emerald Power Generation Upgrade",
+  "item.fornalhastech.upgrade_generator_diamond": "Diamond Power Generation Upgrade",
+  "item.fornalhastech.upgrade_generator_netherite": "Netherite Power Generation Upgrade",
+  "tooltip.fornalhastech.upgrade.fuel": "Reduces fuel consumption by %s%%.",
+  "tooltip.fornalhastech.upgrade.mineral": "%s%% chance of an extra ingot from raw ore.",
+  "tooltip.fornalhastech.upgrade.generator": "Enables generator mode. Capacity: %s FE.",
+  "container.fornalhastech.generator": "Redstone Energy Generator",
+  "container.fornalhastech.generator.energy": "%s / %s FE"
+}

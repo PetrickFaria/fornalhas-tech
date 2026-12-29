@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "nMn",
+    "nPn",
+    "nnn"
+  ],
+  "key": {
+    "n": "minecraft:iron_nugget",
+    "M": "minecraft:gold_ingot",
+    "P": "fornalhastech:upgrade_generator_iron"
+  },
+  "result": {
+    "id": "fornalhastech:upgrade_generator_gold",
+    "count": 1
+  }
+}

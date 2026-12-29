@@ -202,7 +202,6 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         renderState.framePair = -1;
         if (entity.getLevel() == null) return;
         BlockState state = entity.getBlockState();
-        if (state.getValue(TechFurnaceBlock.MODE) != 0) return;
         renderState.facing = state.getValue(TechFurnaceBlock.FACING);
         boolean lit = state.getValue(TechFurnaceBlock.LIT);
         double time = entity.getLevel().getLevelData().getGameTime() + (double) partialTick;

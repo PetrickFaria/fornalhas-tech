@@ -61,7 +61,7 @@ def write_frame(frame, mask):
     for y in range(CORNER_SIZE):
         for x in range(CORNER_SIZE):
             radius = abs((x + 0.5) / CORNER_SIZE - 0.5) + abs((y + 0.5) / CORNER_SIZE - 0.5)
-            shade = traveling_band(radius, phase, 1)
+            shade = traveling_band(radius, phase, 3)
             image.putpixel((CORNER_START + x, PANELS * SIZE + CORNER_START + y), (shade, shade, shade, 255))
     image.save(path, optimize=True)
     path.with_suffix(".png.mcmeta").write_text('{"texture":{"blur":false,"clamp":true}}\n')

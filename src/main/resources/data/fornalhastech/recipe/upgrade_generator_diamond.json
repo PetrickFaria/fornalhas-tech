@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "nMn",
+    "nPn",
+    "nnn"
+  ],
+  "key": {
+    "n": "minecraft:iron_nugget",
+    "M": "minecraft:diamond",
+    "P": "fornalhastech:upgrade_generator_emerald"
+  },
+  "result": {
+    "id": "fornalhastech:upgrade_generator_diamond",
+    "count": 1
+  }
+}

@@ -2,6 +2,8 @@ package br.com.petrick.fornalhastech.menu;
 
 import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
 import br.com.petrick.fornalhastech.registry.ModItems;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
 import br.com.petrick.fornalhastech.registry.ModMenus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -21,6 +23,9 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import static br.com.petrick.fornalhastech.menu.TechFurnaceLayout.*;
+import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.CHARGE_SLOT;
+import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.SLOT_COUNT;
+import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.UPGRADE_SLOT;
 
 public class TechFurnaceMenu extends AbstractContainerMenu {
     private final Container furnace;
@@ -32,6 +37,8 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private int syncedBurnTotal;
     private int syncedColor;
     private int syncedTier;
+    private int syncedEnergy;
+    private int syncedCapacity;
 
     public TechFurnaceMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
         this(id, inventory, data.readBlockPos());
@@ -43,7 +50,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
 
     private static Container find(Inventory inventory, BlockPos pos) {
         BlockEntity entity = inventory.player.level().getBlockEntity(pos);
-        return entity instanceof TechFurnaceEntity ? (TechFurnaceEntity) entity : new SimpleContainer(6);
+        return entity instanceof TechFurnaceEntity ? (TechFurnaceEntity) entity : new SimpleContainer(SLOT_COUNT);
     }
 
     public TechFurnaceMenu(int id, Inventory inventory, Container container, BlockPos pos) {
@@ -53,15 +60,15 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         this.pos = pos;
 
         // Centered processing area and three equally spaced special slots.
-        addSlot(new Slot(container, 0, INPUT_X, INPUT_Y) {
-            @Override public boolean mayPlace(ItemStack stack) { return !isComponent(stack); }
+        addSlot(new ModeSlot(container, 0, INPUT_X, INPUT_Y, false) {
+            @Override public boolean mayPlace(ItemStack stack) { return isActive() && !isComponent(stack); }
         });
         addSlot(new Slot(container, 1, INPUT_X, FUEL_Y) {
             @Override public boolean mayPlace(ItemStack stack) {
                 return isFuel(stack);
             }
         });
-        addSlot(new Slot(container, 2, OUTPUT_X, OUTPUT_Y) {
+        addSlot(new ModeSlot(container, 2, OUTPUT_X, OUTPUT_Y, false) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public void onTake(Player player, ItemStack stack) {
                 if (container instanceof TechFurnaceEntity entity) entity.awardPendingExperience(player);
@@ -76,9 +83,15 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return isModule(stack); }
         });
-        addSlot(new Slot(container, 5, SPECIAL_X + 2 * SPECIAL_STEP, SPECIAL_Y) {
+        addSlot(new Slot(container, UPGRADE_SLOT, SPECIAL_X + 2 * SPECIAL_STEP, SPECIAL_Y) {
             @Override public int getMaxStackSize() { return 1; }
-            @Override public boolean mayPlace(ItemStack stack) { return false; }
+            @Override public boolean mayPlace(ItemStack stack) { return TechUpgradeItem.of(stack) != null; }
+        });
+        addSlot(new ModeSlot(container, CHARGE_SLOT, CHARGE_X, FUEL_Y, true) {
+            @Override public int getMaxStackSize() { return 1; }
+            @Override public boolean mayPlace(ItemStack stack) {
+                return isActive() && TechFurnaceEntity.isRechargeable(stack);
+            }
         });
 
         for (int row = 0; row < 3; row++) {
@@ -87,7 +100,24 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             }
         }
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, INVENTORY_X + col * 18, HOTBAR_Y));
-        for (int i = 0; i < 6; i++) addDataSlot(dataSlot(i));
+        for (int i = 0; i < 10; i++) addDataSlot(dataSlot(i));
+    }
+
+    private class ModeSlot extends Slot {
+        private final boolean generatorOnly;
+
+        ModeSlot(Container container, int index, int x, int y, boolean generatorOnly) {
+            super(container, index, x, y);
+            this.generatorOnly = generatorOnly;
+        }
+
+        @Override public boolean isActive() { return isGenerating() == generatorOnly; }
+        @Override public boolean mayPickup(Player player) { return isActive() && super.mayPickup(player); }
+    }
+
+    public boolean isGenerating() {
+        var upgrade = TechUpgradeItem.of(furnace.getItem(UPGRADE_SLOT));
+        return upgrade != null && upgrade.category() == Category.GENERATOR;
     }
 
     private DataSlot dataSlot(int index) {
@@ -100,7 +130,11 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                         case 2 -> syncedBurn;
                         case 3 -> syncedBurnTotal;
                         case 4 -> syncedColor;
-                        default -> syncedTier;
+                        case 5 -> syncedTier;
+                        case 6 -> syncedEnergy & 0xffff;
+                        case 7 -> syncedEnergy >>> 16;
+                        case 8 -> syncedCapacity & 0xffff;
+                        default -> syncedCapacity >>> 16;
                     };
                 }
                 if (furnace instanceof TechFurnaceEntity entity) {
@@ -110,7 +144,11 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                         case 2 -> entity.getBurnTime();
                         case 3 -> entity.getBurnTotal();
                         case 4 -> entity.getVisualColorIndex();
-                        default -> entity.coreTier();
+                        case 5 -> entity.coreTier();
+                        case 6 -> entity.energyHandler().getAmountAsInt() & 0xffff;
+                        case 7 -> entity.energyHandler().getAmountAsInt() >>> 16;
+                        case 8 -> entity.energyHandler().getCapacityAsInt() & 0xffff;
+                        default -> entity.energyHandler().getCapacityAsInt() >>> 16;
                     };
                 }
                 return 0;
@@ -123,12 +161,21 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                     case 2 -> syncedBurn = value;
                     case 3 -> syncedBurnTotal = value;
                     case 4 -> syncedColor = value;
-                    default -> syncedTier = value;
+                    case 5 -> syncedTier = value;
+                    case 6 -> syncedEnergy = (syncedEnergy & 0xffff0000) | (value & 0xffff);
+                    case 7 -> syncedEnergy = (syncedEnergy & 0xffff) | (value << 16);
+                    case 8 -> syncedCapacity = (syncedCapacity & 0xffff0000) | (value & 0xffff);
+                    default -> syncedCapacity = (syncedCapacity & 0xffff) | (value << 16);
                 }
             }
         };
     }
 
+    public int getStoredEnergy() { return syncedEnergy; }
+    public int getEnergyCapacity() { return syncedCapacity; }
+    public int getEnergyPercent() {
+        return syncedCapacity == 0 ? 0 : (int) Math.min(100, 100L * syncedEnergy / syncedCapacity);
+    }
     public int getCookProgress() { return syncedCookTotal <= 0 ? 0 : Math.min(24, syncedCook * 24 / syncedCookTotal); }
     public int getBurnProgress() { return syncedBurnTotal <= 0 || syncedBurn <= 0 ? 0 : Math.min(14, (syncedBurn * 14 + syncedBurnTotal - 1) / syncedBurnTotal); }
     public int getVisualColorIndex() { return syncedColor; }
@@ -161,7 +208,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         return stack.is(ModItems.MODULE_BLAST_FURNACE.get()) || stack.is(ModItems.MODULE_SMOKER.get());
     }
 
-    private static boolean isComponent(ItemStack stack) { return isCore(stack) || isModule(stack); }
+    private static boolean isComponent(ItemStack stack) { return isCore(stack) || isModule(stack) || TechUpgradeItem.of(stack) != null; }
 
     @Override public boolean stillValid(Player player) { return furnace.stillValid(player); }
 
@@ -180,21 +227,27 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         return level.recipeAccess().propertySet(input).test(stack);
     }
 
-    private boolean isFuel(ItemStack stack) { return stack.getBurnTime(recipeType(), level.fuelValues()) > 0; }
+    private boolean isFuel(ItemStack stack) { return stack.getBurnTime(isGenerating() ? RecipeType.SMELTING : recipeType(), level.fuelValues()) > 0; }
 
     @Override public ItemStack quickMoveStack(Player player, int index) {
         if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;
         Slot source = slots.get(index);
-        if (source == null || !source.hasItem()) return ItemStack.EMPTY;
+        if (source == null || !source.hasItem() || !source.isActive() || !source.mayPickup(player)) return ItemStack.EMPTY;
         ItemStack stack = source.getItem();
         ItemStack original = stack.copy();
 
-        if (index < 6) {
-            if (!moveItemStackTo(stack, 6, slots.size(), true)) return ItemStack.EMPTY;
+        if (index < SLOT_COUNT) {
+            if (!moveItemStackTo(stack, SLOT_COUNT, slots.size(), true)) return ItemStack.EMPTY;
         } else if (isCore(stack)) {
             if (!moveItemStackTo(stack, 3, 4, false)) return ItemStack.EMPTY;
         } else if (isModule(stack)) {
             if (!moveItemStackTo(stack, 4, 5, false)) return ItemStack.EMPTY;
+        } else if (TechUpgradeItem.of(stack) != null) {
+            if (!moveItemStackTo(stack, UPGRADE_SLOT, UPGRADE_SLOT + 1, false)) return ItemStack.EMPTY;
+        } else if (isGenerating()) {
+            if (TechFurnaceEntity.isRechargeable(stack)) moveItemStackTo(stack, CHARGE_SLOT, CHARGE_SLOT + 1, false);
+            if (!stack.isEmpty() && isFuel(stack)) moveItemStackTo(stack, 1, 2, false);
+            if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
         } else {
             // Both moves use the actual destination limits, including when Stackpack is loaded.
             if (isProcessable(stack)) moveItemStackTo(stack, 0, 1, false);

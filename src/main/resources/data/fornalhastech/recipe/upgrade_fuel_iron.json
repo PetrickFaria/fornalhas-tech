@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "nRn",
+    "RCR",
+    "nRn"
+  ],
+  "key": {
+    "n": "minecraft:iron_nugget",
+    "R": "minecraft:redstone",
+    "C": "minecraft:coal"
+  },
+  "result": {
+    "id": "fornalhastech:upgrade_fuel_iron",
+    "count": 1
+  }
+}

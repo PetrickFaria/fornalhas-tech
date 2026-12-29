@@ -6,7 +6,7 @@ public final class EnergyFlowPhase {
     static final int PANEL_COUNT = 5;
     static final int SHEET_TILES = PANEL_COUNT + 1;
     static final int CORNER_PIXELS = 16;
-    public static final double IDLE_CYCLE_TICKS = 60.0;
+    public static final double IDLE_CYCLE_TICKS = 80.0;
     public static final double ACTIVE_CYCLE_TICKS = 40.0;
     private double phase;
     private double lastTime = Double.NaN;

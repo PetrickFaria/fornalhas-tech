@@ -1,0 +1,121 @@
+package br.com.petrick.fornalhastech.blockentity;
+
+import br.com.petrick.fornalhastech.config.GeneratorConfig;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.transfer.TransferPreconditions;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandlerUtil;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+
+final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> implements EnergyHandler {
+    private static final Direction[] SIDES = Direction.values();
+    private final TechFurnaceEntity furnace;
+    private int stored;
+    private long potential;
+    private long transferTick = Long.MIN_VALUE;
+    private int transferred;
+
+    FurnaceGenerator(TechFurnaceEntity furnace) {
+        this.furnace = furnace;
+    }
+
+    @Override
+    public long getAmountAsLong() {
+        return stored;
+    }
+
+    @Override
+    public long getCapacityAsLong() {
+        var upgrade = furnace.upgrade();
+        return upgrade != null && upgrade.category() == Category.GENERATOR ? upgrade.capacity() : 0;
+    }
+
+    boolean tick(ServerLevel level) {
+        int free = getCapacityAsInt() - stored;
+        int generated = 0;
+        if (free > 0) {
+            if (potential == 0) {
+                int duration = furnace.consumeFuel(RecipeType.SMELTING);
+                potential = (long) duration * GeneratorConfig.ENERGY_PER_FUEL_TICK;
+            }
+            generated = (int) Math.min(potential, Math.min(free, GeneratorConfig.GENERATION_PER_TICK));
+            potential -= generated;
+            stored += generated;
+            if (generated > 0) furnace.setChanged();
+        }
+
+        // Charge the internal item first, then share the remaining budget with
+        // adjacent receivers. External requests use this same per-tick budget.
+        if (stored > 0 && !furnace.getItem(TechFurnaceEntity.CHARGE_SLOT).isEmpty()) {
+            var item = ItemAccess.forHandlerIndexStrict(furnace.itemHandler(), TechFurnaceEntity.CHARGE_SLOT);
+            EnergyHandlerUtil.move(this, item.getCapability(Capabilities.Energy.ITEM), GeneratorConfig.TRANSFER_PER_TICK, null);
+        }
+        long time = level.getGameTime();
+        int first = (int) Math.floorMod(time, SIDES.length);
+        for (int i = 0; i < SIDES.length && stored > 0 && availableToTransfer(time) > 0; i++) {
+            Direction side = SIDES[(first + i) % SIDES.length];
+            var target = level.getCapability(Capabilities.Energy.BLOCK,
+                    furnace.getBlockPos().relative(side), side.getOpposite());
+            EnergyHandlerUtil.move(this, target, GeneratorConfig.TRANSFER_PER_TICK, null);
+        }
+        return generated > 0;
+    }
+
+    @Override
+    public int insert(int amount, TransactionContext transaction) {
+        TransferPreconditions.checkNonNegative(amount);
+        return 0;
+    }
+
+    @Override
+    public int extract(int amount, TransactionContext transaction) {
+        TransferPreconditions.checkNonNegative(amount);
+        if (getCapacityAsLong() == 0 || !(furnace.getLevel() instanceof ServerLevel level)) return 0;
+        long time = level.getGameTime();
+        int extracted = Math.min(amount, Math.min(stored, availableToTransfer(time)));
+        if (extracted == 0) return 0;
+        updateSnapshots(transaction);
+        if (transferTick != time) {
+            transferTick = time;
+            transferred = 0;
+        }
+        stored -= extracted;
+        transferred += extracted;
+        return extracted;
+    }
+
+    private int availableToTransfer(long time) {
+        return GeneratorConfig.TRANSFER_PER_TICK - (transferTick == time ? transferred : 0);
+    }
+
+    void load(ValueInput input) {
+        stored = Math.max(0, input.getIntOr("Energy", 0));
+        potential = Math.max(0, input.getLongOr("FuelEnergyPotential", 0));
+    }
+
+    void save(ValueOutput output) {
+        output.putInt("Energy", stored);
+        output.putLong("FuelEnergyPotential", potential);
+    }
+
+    record State(int stored, long transferTick, int transferred) {}
+
+    @Override protected State createSnapshot() { return new State(stored, transferTick, transferred); }
+
+    @Override
+    protected void revertToSnapshot(State state) {
+        stored = state.stored();
+        transferTick = state.transferTick();
+        transferred = state.transferred();
+    }
+
+    @Override protected void onRootCommit(State original) { furnace.setChanged(); }
+}

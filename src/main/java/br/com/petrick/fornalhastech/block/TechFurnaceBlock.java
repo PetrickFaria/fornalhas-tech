@@ -9,8 +9,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.Container;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -64,7 +62,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  }
 
  @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-  return state.getValue(MODE) == 0 ? CASING_SHAPE : super.getShape(state, level, pos, context);
+  return CASING_SHAPE;
  }
 
  @Override public VoxelShape getBlockSupportShape(BlockState state, BlockGetter level, BlockPos pos) {
@@ -87,7 +85,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
   };
  }
  @Override public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
-  if (state.getValue(MODE) == 0 && state.getValue(LIT)) spawnVanillaFurnaceParticles(state, level, pos, random);
+  if (state.getValue(LIT)) spawnVanillaFurnaceParticles(state, level, pos, random);
   if (state.getValue(VISUAL_COLOR) == 0 || !state.getValue(COOKING) || random.nextFloat() >= 0.7875F) return;
   int color = getTechnologyColor(state.getValue(VISUAL_COLOR));
   DustParticleOptions particle = new DustParticleOptions(color, 0.55F);
@@ -122,8 +120,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  @Override public boolean hasAnalogOutputSignal(BlockState state) { return true; }
  @Override public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos, Direction direction) {
   BlockEntity blockEntity = level.getBlockEntity(pos);
-  return blockEntity instanceof Container container
-      ? AbstractContainerMenu.getRedstoneSignalFromContainer(container) : 0;
+  return blockEntity instanceof TechFurnaceEntity furnace ? furnace.getInventorySignal() : 0;
  }
  @Nullable @Override public BlockEntity newBlockEntity(BlockPos p,BlockState s){return new TechFurnaceEntity(p,s);}
  @Nullable @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level,BlockState state,BlockEntityType<T> type){return level.isClientSide()?null:createTickerHelper(type,ModBlockEntities.TECH_FURNACE.get(),TechFurnaceEntity::tick);}

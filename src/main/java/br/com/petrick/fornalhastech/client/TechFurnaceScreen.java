@@ -15,6 +15,7 @@ import net.minecraft.world.entity.player.Inventory;
 public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> {
     private static final Identifier FURNACE_SPRITES = Identifier.fromNamespaceAndPath("fornalhastech", "textures/gui/furnace_indicators.png");
     private static final String[] SLOT_LABELS = {"Núcleo", "Especialização", "Aprimorador"};
+    private static final int ENERGY_BAR_X = 45, ENERGY_BAR_Y = 120, ENERGY_BAR_WIDTH = 158;
     static final int[] COLORS = {0xFF000000, 0xFFE83E3E, 0xFFE8EFF1, 0xFFFFC844, 0xFF43D878, 0xFF42D8ED, 0xFFAD704A};
 
     public TechFurnaceScreen(TechFurnaceMenu menu, Inventory inventory, Component title) {
@@ -42,6 +43,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         // alone renders the 16x16 items and their native hit areas; no pose scaling.
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot slot = menu.slots.get(i);
+            if (!slot.isActive()) continue;
             if (i == 3) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFF43D878);
             else if (i == 4) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFFFC844);
             else if (i == 5) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFE83E3E);
@@ -52,9 +54,15 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             int selected = Math.max(0, Math.min(6, menu.getVisualColorIndex()));
             int color = COLORS[selected];
             // The slot rims belong behind both the stored items and the carried stack.
-            frame(graphics, INPUT_X - 1, INPUT_Y - 1, 18, 18, color);
+            if (!menu.isGenerating()) frame(graphics, INPUT_X - 1, INPUT_Y - 1, 18, 18, color);
             frame(graphics, INPUT_X - 1, FUEL_Y - 1, 18, 18, color);
-            frame(graphics, OUTPUT_X - 1, OUTPUT_Y - 1, 18, 18, color);
+            if (menu.isGenerating()) frame(graphics, CHARGE_X - 1, FUEL_Y - 1, 18, 18, color);
+            else frame(graphics, OUTPUT_X - 1, OUTPUT_Y - 1, 18, 18, color);
+        }
+
+        if (menu.isGenerating()) {
+            renderGenerator(graphics);
+            return;
         }
 
         // Original furnace sprites at 1:1; only their baked gray background is transparent.
@@ -65,6 +73,26 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
                 176, 14 - flameRows, 14, flameRows);
         int progress = menu.getCookProgress();
         if (progress > 0) sprite(graphics, ARROW_X, ARROW_Y, 176, 14, progress, 16);
+    }
+
+    private void renderGenerator(GuiGraphics graphics) {
+        sprite(graphics, GENERATOR_ARROW_X, FUEL_Y, 79, 34, 24, 16);
+        if (menu.getStoredEnergy() > 0) sprite(graphics, GENERATOR_ARROW_X, FUEL_Y, 176, 14, 24, 16);
+        int x = leftPos + ENERGY_BAR_X;
+        int y = topPos + ENERGY_BAR_Y;
+        int width = ENERGY_BAR_WIDTH;
+        graphics.fill(x, y, x + width, y + 10, 0xFF381D24);
+        frame(graphics, ENERGY_BAR_X, ENERGY_BAR_Y, width, 10, 0xFF474A4D);
+        frame(graphics, ENERGY_BAR_X + 1, ENERGY_BAR_Y + 1, width - 2, 8, 0xFFDADEE1);
+        int capacity = menu.getEnergyCapacity();
+        int fill = capacity == 0 ? 0
+                : (int) Math.min(width - 4, (long) (width - 4) * menu.getStoredEnergy() / capacity);
+        if (fill > 0) {
+            graphics.fill(x + 2, y + 2, x + 2 + fill, y + 8, 0xFFCB2238);
+            graphics.fill(x + 2, y + 2, x + 2 + fill, y + 4, 0xFFFF525C);
+        }
+        String percent = menu.getEnergyPercent() + "%";
+        graphics.drawString(font, percent, x + (width - font.width(percent)) / 2, y + 1, 0xFFFFFFFF, true);
     }
 
     private void sprite(GuiGraphics graphics, int x, int y, int u, int v, int w, int h) {
@@ -90,10 +118,16 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        Component title = Component.translatable("container.fornalhastech.tech_furnace");
+        Component title = Component.translatable(menu.isGenerating()
+                ? "container.fornalhastech.generator" : "container.fornalhastech.tech_furnace");
         graphics.drawString(font, title, (imageWidth - font.width(title)) / 2, 6, 0xFF17191B, false);
         for (int i = 0; i < SLOT_LABELS.length; i++) {
             graphics.drawString(font, SLOT_LABELS[i], SPECIAL_X + 8 + i * SPECIAL_STEP - font.width(SLOT_LABELS[i]) / 2, LABEL_Y, 0xFF252A2E, false);
+        }
+        if (menu.isGenerating()) {
+            Component energy = Component.translatable("container.fornalhastech.generator.energy",
+                    menu.getStoredEnergy(), menu.getEnergyCapacity());
+            graphics.drawString(font, energy, (imageWidth - font.width(energy)) / 2, 77, 0xFF581420, false);
         }
         graphics.drawString(font, Component.translatable("container.inventory"), INVENTORY_X, INVENTORY_TITLE_Y, 0xFF33383B, false);
     }

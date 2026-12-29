@@ -1,0 +1,68 @@
+package br.com.petrick.fornalhastech.item;
+
+import br.com.petrick.fornalhastech.config.GeneratorConfig;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
+
+import java.util.Locale;
+import java.util.function.Consumer;
+
+public final class TechUpgradeItem extends Item {
+    public enum Category {
+        FUEL, MINERAL, GENERATOR;
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public enum Tier {
+        IRON(10), GOLD(15), EMERALD(20), DIAMOND(25), NETHERITE(50);
+
+        private final int percent;
+
+        Tier(int percent) {
+            this.percent = percent;
+        }
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private final Category category;
+    private final Tier tier;
+
+    public TechUpgradeItem(Properties properties, Category category, Tier tier) {
+        super(properties);
+        this.category = category;
+        this.tier = tier;
+    }
+
+    public Category category() {
+        return category;
+    }
+
+    public int percent() {
+        return tier.percent;
+    }
+
+    public int capacity() {
+        return GeneratorConfig.capacity(tier);
+    }
+
+    public static TechUpgradeItem of(ItemStack stack) {
+        return stack.getItem() instanceof TechUpgradeItem upgrade ? upgrade : null;
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+            Consumer<Component> lines, TooltipFlag flag) {
+        lines.accept(Component.translatable("tooltip.fornalhastech.upgrade." + category.id(),
+                category == Category.GENERATOR ? capacity() : percent()).withStyle(ChatFormatting.GRAY));
+    }
+}

@@ -1,6 +1,8 @@
 package br.com.petrick.fornalhastech;
 
 import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Tier;
 import br.com.petrick.fornalhastech.registry.ModBlocks;
 import br.com.petrick.fornalhastech.registry.ModItems;
 import net.minecraft.core.BlockPos;
@@ -164,6 +166,24 @@ class NeoForgeMigrationTest {
         assertEquals(0, reloaded.getVisualColorIndex());
         reloaded.setItem(3, new ItemStack(cores[2]));
         assertEquals(3, reloaded.getVisualColorIndex());
+    }
+
+    @Test
+    void craftsAllFifteenUpgrades(MinecraftServer server) {
+        Item nugget = Items.IRON_NUGGET, dust = Items.REDSTONE;
+        Item[] centers = {Items.COAL, Items.RAW_IRON, Items.REDSTONE_BLOCK};
+        Item[] materials = {Items.GOLD_INGOT, Items.EMERALD, Items.DIAMOND, Items.NETHERITE_INGOT};
+        for (Category category : Category.values()) {
+            Item previous = ModItems.upgrade(category, Tier.IRON).get();
+            String prefix = "upgrade_" + category.id() + "_";
+            assertCrafts(server, prefix + "iron", previous, nugget, dust, nugget, dust,
+                    centers[category.ordinal()], dust, nugget, dust, nugget);
+            for (Tier tier : Arrays.copyOfRange(Tier.values(), 1, 5)) {
+                Item result = ModItems.upgrade(category, tier).get();
+                assertUpgrade(server, prefix + tier.id(), result, previous, materials[tier.ordinal() - 1]);
+                previous = result;
+            }
+        }
     }
 
     private static TechFurnaceEntity newFurnace() {

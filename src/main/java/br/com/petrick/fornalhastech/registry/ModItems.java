@@ -1,7 +1,11 @@
 package br.com.petrick.fornalhastech.registry;
 
 import br.com.petrick.fornalhastech.FornalhasTech;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
+import br.com.petrick.fornalhastech.item.TechUpgradeItem.Tier;
 import net.minecraft.core.BlockPos;
+import java.util.EnumMap;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -24,6 +28,23 @@ public final class ModItems {
     public static final DeferredItem<Item> MODULE_BLAST_FURNACE = ITEMS.registerItem("module_blast_furnace", FurnaceModuleItem::new);
     public static final DeferredItem<Item> MODULE_SMOKER = ITEMS.registerItem("module_smoker", FurnaceModuleItem::new);
 
+    private static final EnumMap<Category, EnumMap<Tier, DeferredItem<TechUpgradeItem>>> UPGRADES = new EnumMap<>(Category.class);
+
+    static {
+        for (Category category : Category.values()) {
+            var tiers = new EnumMap<Tier, DeferredItem<TechUpgradeItem>>(Tier.class);
+            for (Tier tier : Tier.values()) {
+                String name = "upgrade_" + category.id() + "_" + tier.id();
+                tiers.put(tier, ITEMS.registerItem(name, properties -> new TechUpgradeItem(properties, category, tier)));
+            }
+            UPGRADES.put(category, tiers);
+        }
+    }
+
+    public static DeferredItem<TechUpgradeItem> upgrade(Category category, Tier tier) {
+        return UPGRADES.get(category).get(tier);
+    }
+
     public static void populateCreativeTabs(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
             event.accept(TECH_FURNACE_ITEM);
@@ -37,6 +58,7 @@ public final class ModItems {
             event.accept(CORE_NETHERITE);
             event.accept(MODULE_BLAST_FURNACE);
             event.accept(MODULE_SMOKER);
+            UPGRADES.values().forEach(tiers -> tiers.values().forEach(event::accept));
         }
     }
 

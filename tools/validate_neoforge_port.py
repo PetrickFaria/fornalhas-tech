@@ -89,13 +89,13 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.58" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.59" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
 # same masks as in 1.0.57.
 assert FRAMES == 24 and f"public static final int FRAMES = {FRAMES};" in PHASE
-assert "IDLE_CYCLE_TICKS = 60.0" in PHASE and "ACTIVE_CYCLE_TICKS = 40.0" in PHASE
+assert "IDLE_CYCLE_TICKS = 80.0" in PHASE and "ACTIVE_CYCLE_TICKS = 40.0" in PHASE
 assert "phase - phaseFrame" in RENDERER
 panel_mask_sha = "eaaca9e064ce25a2c5ff348a41a2cd87bf68b0b30644bbb53a0d9f4bee851044"
 corner_mask = bytes(255 if 24 <= x < 40 and 24 <= y < 40 else 0 for y in range(64) for x in range(64))
@@ -145,7 +145,7 @@ for i, frame in enumerate(flow_frames):
             assert frame[(face * 64 + y) * 64 + x] == traveling_band(position, i / FRAMES, 3)
     for x, y in ((24, 31), (29, 28), (35, 36), (31, 31)):
         radius = abs((x - 23.5) / 16 - 0.5) + abs((y - 23.5) / 16 - 0.5)
-        assert frame[(5 * 64 + y) * 64 + x] == traveling_band(radius, i / FRAMES, 1)
+        assert frame[(5 * 64 + y) * 64 + x] == traveling_band(radius, i / FRAMES, 3)
 
 contrast_source = (JAVA / "client/EnergyFlowContrast.java").read_text()
 assert "DARK_LUMINANCE = 0.75F" in contrast_source
@@ -326,10 +326,6 @@ for model_path in (ASSETS / "models/block").glob("tech_furnace*.json"):
     model = json.loads(model_path.read_text())
     for e in model.get("elements", []):
         assert "rotation" not in e, (model_path.name, e)
-        if model_path.stem in ("tech_furnace_blast", "tech_furnace_smoker"):
-            for face in e["faces"].values():
-                if face["texture"] == "#lens":
-                    assert face.get("tintindex") == 1
         for x, y, z in product(*zip(e["from"], e["to"])):
             for rotated_x, rotated_z in ((x, z), (16 - z, x), (16 - x, 16 - z), (z, 16 - x)):
                 assert all(0 <= value <= 16 for value in (rotated_x, y, rotated_z)), (model_path.name, e)
@@ -355,7 +351,7 @@ assert "TechFurnaceBlock.VISUAL_COLOR, effectiveVisualColor()" in ENTITY
 assert "level.setBlock(worldPosition, next, 3)" in ENTITY
 assert 'output.putInt("Color", color)' in ENTITY and 'input.getIntOr("Color", 0)' in ENTITY
 assert "color = value" in ENTITY and "effectiveVisualColor()" in ENTITY
-assert "int speed = SPEED[furnace.coreTier()]" in ENTITY
+assert "int speed = SPEED[coreTier()]" in ENTITY
 
 # Empty appearance is pure black, bypasses emissive overlays and emits no redstone dust.
 assert "default -> 0xFF000000" in BLOCK
@@ -599,4 +595,38 @@ for y in range(16):
         if x not in range(3, 13) or y not in range(3, 13):
             assert modules[0][y * 16 + x] == modules[1][y * 16 + x]
 assert modules[0] != modules[1]
-print("Checks passed: furnace geometry, emissions, masks, core models, original core sprites and module frames.")
+# Specializations inherit the full shell and swap only the north artwork.
+models = ASSETS / "models/block"
+variants = json.loads((ASSETS / "blockstates/tech_furnace.json").read_text())["variants"]
+for number, mode in ((1, "blast"), (2, "smoker")):
+    for suffix, parent in (("", "animated"), ("_neutral", "neutral")):
+        model = json.loads((models / f"tech_furnace_{mode}{suffix}.json").read_text())
+        assert model == {"parent": f"fornalhastech:block/tech_furnace_base_{parent}",
+                         "textures": {"north": f"fornalhastech:block/tech_front_{mode}{suffix}"}}
+        size, front = rgba_png(ASSETS / f"textures/block/tech_front_{mode}{suffix}.png")
+        _, base = rgba_png(ASSETS / f"textures/block/tech_base_flat_north{suffix}.png")
+        _, mask = rgba_png(ASSETS / "textures/block/tech_base_flat_north_emissive.png")
+        changed = [i for i, pixel in enumerate(front) if pixel != base[i]]
+        assert size == (64, 64) and changed
+        assert all(18 <= i % 64 <= 45 and 11 <= i // 64 <= 23 and mask[i][3] == 0 for i in changed)
+    expected = f"fornalhastech:block/tech_furnace_{mode}"
+    for key, variant in variants.items():
+        if f",mode={number}," in key:
+            suffix = "_neutral" if key.endswith("visual_color=0") else ""
+            assert variant["model"] == expected + suffix
+
+lang = json.loads((ASSETS / "lang/pt_br.json").read_text())
+sprites = set()
+for category, tier in product(("fuel", "mineral", "generator"),
+                              ("iron", "gold", "emerald", "diamond", "netherite")):
+    identifier = f"upgrade_{category}_{tier}"
+    size, sprite = rgba_png(item_textures / f"{identifier}.png")
+    assert size == (16, 16) and sprite[0][3] == 0 and sprite[8 * 16 + 8][3] == 255
+    sprites.add(tuple(sprite))
+    model = json.loads((ASSETS / f"models/item/{identifier}.json").read_text())
+    assert model["parent"] == "minecraft:item/generated"
+    assert model["textures"]["layer0"] == f"fornalhastech:item/{identifier}"
+    assert f"item.fornalhastech.{identifier}" in lang
+    assert f"tooltip.fornalhastech.upgrade.{category}" in lang
+assert len(sprites) == 15
+print("Checks passed: furnace geometry, emissions, animation, specialization fronts and upgrade assets.")
