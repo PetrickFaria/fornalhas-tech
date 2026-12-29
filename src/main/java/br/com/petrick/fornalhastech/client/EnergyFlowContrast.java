@@ -1,33 +1,37 @@
 package br.com.petrick.fornalhastech.client;
 
 final class EnergyFlowContrast {
-    // The moving bands use the same luminance curve on the panels and corners.
-    static final float DARK_SHADE = 182F / 255F;
-    static final float BRIGHT_SHADE = 235F / 255F;
-    static final float DARK_LUMINANCE = 0.49F;
-    // The Iris atlas is sampled as RGB by the shaderpack. Its HDR and tone
-    // mapping stages need a different gain than the direct sRGB framebuffer.
-    private static final float SHADERPACK_DARK_GAIN = 0.55F;
+    static final float DARK_LUMINANCE = 0.75F;
+    private static final double SHADERPACK_BASE_GAIN = 180.0 / 255.0;
 
     private EnergyFlowContrast() {}
 
-    static float brightWeight(float shade) {
-        float transition = Math.clamp((shade - DARK_SHADE) / (BRIGHT_SHADE - DARK_SHADE), 0F, 1F);
-        return transition * transition * (3F - 2F * transition);
+    static int[] irisRamp(IrisGlowAtlas.Shading shading) {
+        int[] ramp = new int[256];
+        double baseRadiance = Math.pow(SHADERPACK_BASE_GAIN, 1.5);
+        for (int shade = 0; shade < ramp.length; shade++) {
+            double light = shade / 255.0;
+            double linear = DARK_LUMINANCE + (1.0 - DARK_LUMINANCE) * light;
+            // Encode the emissive passes for the eyes program's radiance transform.
+            double sample = switch (shading) {
+                case IDLE -> 1.055 * Math.pow(linear, 1.0 / 2.4) - 0.055;
+                case ACTIVE -> Math.pow(baseRadiance + (1.0 - baseRadiance) * light, 2.0 / 3.0);
+                case DARK_RADIANCE -> Math.pow(1.0 - light, 2.0 / 3.0);
+            };
+            ramp[shade] = (int) Math.round(255 * sample);
+        }
+        return ramp;
     }
 
-    static float shaderpackGain(float brightWeight) {
-        return SHADERPACK_DARK_GAIN + (1F - SHADERPACK_DARK_GAIN) * brightWeight;
-    }
-
-    // Coverage of the supplemental HDR draw, calibrated against shaderpack
-    // output luminance. It is confined to the moving bands by the atlas.
+    // The same HDR attenuation can yield different display contrast after tone
+    // mapping. These are the per-color corrections for the moving bands.
     static int shaderpackDarkRadiance(int colorIndex) {
         return switch (colorIndex) {
-            case 2 -> 24;
-            case 3 -> 47;
-            case 4 -> 25;
-            case 5 -> 41;
+            case 1 -> 31;
+            case 2 -> 32;
+            case 3 -> 52;
+            case 4 -> 36;
+            case 5 -> 46;
             case 6 -> 92;
             default -> 0;
         };

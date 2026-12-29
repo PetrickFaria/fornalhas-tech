@@ -58,12 +58,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static final float IDLE_GLOW_INTENSITY = 0.8F;
     private static final int IRIS_ACTIVE_RADIANCE = 153;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
-    static final RenderPipeline GLOW_PIPELINE = glowPipeline(false);
-    static final RenderPipeline ACTIVE_GLOW_PIPELINE = glowPipeline(true);
-
-    private static RenderPipeline glowPipeline(boolean lit) {
-        var pipeline = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
-            .withLocation(id(lit ? "pipeline/tech_furnace_glow_active" : "pipeline/tech_furnace_glow"))
+    static final RenderPipeline GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(id("pipeline/tech_furnace_glow"))
             .withVertexShader(GLOW_SHADER)
             .withFragmentShader(GLOW_SHADER)
             .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
@@ -75,18 +71,11 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             .withCull(true)
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT);
-        if (lit) {
-            pipeline.withShaderDefine("ACTIVE_GLOW")
-                    .withShaderDefine("FLOW_DARK_SHADE", EnergyFlowContrast.DARK_SHADE)
-                    .withShaderDefine("FLOW_BRIGHT_SHADE", EnergyFlowContrast.BRIGHT_SHADE)
-                    .withShaderDefine("FLOW_DARK_LUMINANCE", EnergyFlowContrast.DARK_LUMINANCE);
-        }
-        return pipeline.build();
-    }
+            .withShaderDefine("FLOW_DARK_LUMINANCE", EnergyFlowContrast.DARK_LUMINANCE)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .build();
 
-    private static final RenderType[] IDLE_FRAME_PAIRS = framePairs(GLOW_PIPELINE);
-    private static final RenderType[] ACTIVE_FRAME_PAIRS = framePairs(ACTIVE_GLOW_PIPELINE);
+    private static final RenderType[] FRAME_PAIRS = framePairs(GLOW_PIPELINE);
     private static final RenderType[] FIRE_PASSES = new RenderType[5];
     private static final float FIRE_LEFT = 4.50F / 16F;
     private static final float FIRE_RIGHT = 11.50F / 16F;
@@ -107,10 +96,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static RenderType[] framePairs(RenderPipeline pipeline) {
         var frames = new RenderType[EnergyFlowPhase.FRAMES];
         for (int i = 0; i < frames.length; i++) {
-            int current = EnergyFlowPhase.FRAME_ORDER[i];
-            int next = EnergyFlowPhase.FRAME_ORDER[(i + 1) % frames.length];
+            int next = (i + 1) % frames.length;
             frames[i] = RenderType.create("tech_furnace_glow", RenderSetup.builder(pipeline)
-                    .withTexture("CurrentFrame", id("textures/block/energy_flow_" + current + ".png"))
+                    .withTexture("CurrentFrame", id("textures/block/energy_flow_" + i + ".png"))
                     .withTexture("NextFrame", id("textures/block/energy_flow_" + next + ".png"))
                     .createRenderSetup());
         }
@@ -197,7 +185,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         int framePair;
         float blend;
         int color;
-        int colorIndex;
+        int darkRadiance;
         boolean lit;
     }
 
@@ -227,7 +215,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         renderState.framePair = phaseFrame;
         renderState.blend = (float) (phase - phaseFrame);
         renderState.color = lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY);
-        renderState.colorIndex = colorIndex;
+        renderState.darkRadiance = lit ? EnergyFlowContrast.shaderpackDarkRadiance(colorIndex) : 0;
         renderState.lit = lit;
     }
 
@@ -269,9 +257,8 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                     var hdr = collector.order(1);
                     hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
                             (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, radiance, shading));
-                    int darkRadiance = EnergyFlowContrast.shaderpackDarkRadiance(state.colorIndex);
-                    if (darkRadiance > 0) {
-                        int darkTint = ARGB.color(darkRadiance, color);
+                    if (state.darkRadiance > 0) {
+                        int darkTint = ARGB.color(state.darkRadiance, color);
                         hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
                                 (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, darkTint,
                                         IrisGlowAtlas.Shading.DARK_RADIANCE));
@@ -283,8 +270,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             float r = ((color >> 16) & 255) / 255F;
             float g = ((color >> 8) & 255) / 255F;
             float b = (color & 255) / 255F;
-            RenderType[] frames = lit ? ACTIVE_FRAME_PAIRS : IDLE_FRAME_PAIRS;
-            collector.submitCustomGeometry(poses, frames[state.framePair],
+            collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
                     (pose, out) -> drawGlow(pose, out, r, g, b, blend));
         }
         poses.popPose();

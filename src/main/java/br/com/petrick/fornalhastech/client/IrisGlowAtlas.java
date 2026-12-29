@@ -53,15 +53,18 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int CORNER_PIXELS = EnergyFlowPhase.CORNER_PIXELS;
     private static final int CORNER_START = (SIZE - CORNER_PIXELS) / 2;
     private static final int FACES = EnergyFlowPhase.SHEET_TILES;
-    private static final int STEPS = 8;
+    private static final int STEPS = 5;
     private static final int FRAMES = EnergyFlowPhase.FRAMES * STEPS;
     private static final int COLUMNS = 16;
     enum Shading { IDLE, ACTIVE, DARK_RADIANCE }
 
     private static final int STRIP_WIDTH = COLUMNS * STRIDE;
     private static final int WIDTH = Shading.values().length * STRIP_WIDTH;
-    private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
+    private static final int HEIGHT = Math.ceilDiv(FRAMES, COLUMNS) * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
+    private static final int[] IDLE_RAMP = EnergyFlowContrast.irisRamp(Shading.IDLE);
+    private static final int[] ACTIVE_RAMP = EnergyFlowContrast.irisRamp(Shading.ACTIVE);
+    private static final int[] DARK_RADIANCE_RAMP = EnergyFlowContrast.irisRamp(Shading.DARK_RADIANCE);
     private static RenderType emissivePass;
     private static RenderType activeEmissivePass;
     private static RenderType activeRadiancePass;
@@ -129,8 +132,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
     public TextureContents loadContents(ResourceManager resources) throws IOException {
         int[][] sheets = new int[EnergyFlowPhase.FRAMES][];
         for (int i = 0; i < sheets.length; i++) {
-            int source = EnergyFlowPhase.FRAME_ORDER[i];
-            try (TextureContents contents = TextureContents.load(resources, id("textures/block/energy_flow_" + source + ".png"))) {
+            try (TextureContents contents = TextureContents.load(resources, id("textures/block/energy_flow_" + i + ".png"))) {
                 sheets[i] = readSheet(contents.image());
             }
         }
@@ -168,27 +170,19 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 int sample = (face * SIZE + sampleY) * SIZE + tileSampleCoordinate(x, corner);
                 int from = current[sample];
                 int to = next[sample];
-                float shade = ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
-                // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
-                int gray = Math.round(0.48F * 255 + 0.52F * shade);
-                float activeShade = 0.82F * 255 + 0.18F * shade;
-                float brightWeight = EnergyFlowContrast.brightWeight(shade / 255F);
-                activeShade *= EnergyFlowContrast.shaderpackGain(brightWeight);
-                int activeGray = Math.round(activeShade);
+                int shade = Math.round(ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;
                 int alpha = inside ? ARGB.alpha(from) : 0;
-                // Keep transparent texels bright so filtering reduces coverage without dark fringes.
-                if (alpha == 0 && !corner && ARGB.alpha(from) == 0) {
-                    gray = 235;
-                    activeGray = 255;
-                }
+                // Bright transparent texels keep linear filtering from adding a dark fringe.
+                if (!corner && ARGB.alpha(from) == 0) shade = 255;
+                int gray = IDLE_RAMP[shade];
+                int activeGray = ACTIVE_RAMP[shade];
                 atlas.setPixel(tileX + x, tileY + y, ARGB.color(alpha, gray, gray, gray));
                 atlas.setPixel(STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, activeGray, activeGray, activeGray));
-                if (alpha != 0 && brightWeight < 1F) {
-                    // The eyes program raises RGB to 1.5 before tone mapping.
-                    int darkGray = Math.round(255F * (float) Math.pow(1F - brightWeight, 2.0 / 3.0));
+                if (alpha != 0 && shade < 255) {
+                    int darkGray = DARK_RADIANCE_RAMP[shade];
                     atlas.setPixel(2 * STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, darkGray, darkGray, darkGray));
                 }
             }

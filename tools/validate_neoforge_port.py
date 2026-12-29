@@ -2,15 +2,15 @@
 """Validates inset furnace geometry, neutral accents, and retained visual effects."""
 import hashlib
 import json
-import math
 import re
 import struct
 import zlib
 from collections import defaultdict
-from cmath import phase as angle
 from colorsys import rgb_to_hsv
 from itertools import combinations, product
 from pathlib import Path
+
+from build_energy_flow import FRAMES, PULSE_WIDTH, panel_position, traveling_band
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "src/main/resources/assets/fornalhastech"
@@ -89,20 +89,18 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.57" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.58" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
-# The five original panel silhouettes and the recessed 16-pixel square
-# stay identical in every sheet. Only the moving grayscale bands vary.
-assert "public static final int FRAMES = 16;" in PHASE
-expected_order = [0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15]
-assert "FRAME_ORDER = {" + ", ".join(map(str, expected_order)) + "}" in PHASE
-assert "IDLE_CYCLE_TICKS = 60.0" in PHASE and "ACTIVE_CYCLE_TICKS = 20.0" in PHASE
+# Only animation intensity may vary. The silhouettes and cutouts are the
+# same masks as in 1.0.57.
+assert FRAMES == 24 and f"public static final int FRAMES = {FRAMES};" in PHASE
+assert "IDLE_CYCLE_TICKS = 60.0" in PHASE and "ACTIVE_CYCLE_TICKS = 40.0" in PHASE
 assert "phase - phaseFrame" in RENDERER
 panel_mask_sha = "eaaca9e064ce25a2c5ff348a41a2cd87bf68b0b30644bbb53a0d9f4bee851044"
 corner_mask = bytes(255 if 24 <= x < 40 and 24 <= y < 40 else 0 for y in range(64) for x in range(64))
-flow_frames = {}
-for i in expected_order:
+flow_frames = []
+for i in range(FRAMES):
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
     assert png_info(image) == (64, 384, 8, 6), (i, png_info(image))
     _, frame = rgba_png(image)
@@ -110,65 +108,53 @@ for i in expected_order:
     assert hashlib.sha256(flow_mask[:5 * 4096]).hexdigest() == panel_mask_sha
     assert flow_mask[5 * 4096:] == corner_mask
     assert all(r == g == b for r, g, b, _ in frame)
-    flow_frames[i] = tuple(pixel[0] for pixel in frame)
+    flow_frames.append([pixel[0] for pixel in frame])
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
 
-def shade_trace(face, x, y):
-    index = (face * 64 + y) * 64 + x
-    assert flow_mask[index] == 255, (face, x, y)
-    return [flow_frames[step][index] for step in expected_order]
+assert PULSE_WIDTH == 0.25
+for count in (1, 3):
+    pos = 0.5
+    phases = [traveling_band(pos, i / 2400, count) for i in range(2400)]
+    starts = [i for i, shade in enumerate(phases) if shade < 255 and phases[i-1] == 255]
+    assert len(starts) == count
+    assert sum(shade < 255 for shade in phases) / (2400 * count) > 0.24
+    assert sum(shade < 255 for shade in phases) / (2400 * count) <= 0.25
+    assert min(phases) == 0 and max(phases) == 255
+    assert all((b - a) == 2400 // count for a, b in zip(starts, starts[1:]))
+    assert any(0 < shade < 255 for shade in phases)
+assert traveling_band(0, 0, 3) == traveling_band(1, 0, 3) == 255
 
-def dark_phase(face, x, y):
-    trace = shade_trace(face, x, y)
-    direction = sum((255 - v) * complex(math.cos(math.tau * i / 16), math.sin(math.tau * i / 16))
-                    for i, v in enumerate(trace))
-    return (angle(direction) / math.tau) % 1
+# Points on the same normal produce the same contours. Direction is set by
+# the signed phase projection, independently of the number of pulses.
+for x, y in ((0.61, 0.72), (0.69, 0.60), (0.77, 0.61)):
+    front = panel_position(0, x, y)
+    assert abs(front - panel_position(0, 1 - x, y)) < 1e-8
+    assert abs(front - panel_position(0, x + 0.08, y - 0.08)) < 1e-8
+    assert abs(front + panel_position(1, x, y) - 1) < 1e-8
+    assert abs(panel_position(2, x, y) - panel_position(3, 1 - x, y)) < 1e-8
+    assert abs(panel_position(2, x, y) - panel_position(2, x + 0.06, y + 0.06)) < 1e-8
+    assert panel_position(2, x - 0.05, y) > panel_position(2, x, y)
+assert panel_position(4, 0.75, 0.5) > panel_position(4, 0.625, 0.5)
+assert abs(panel_position(4, 0.75, 0.5) - panel_position(4, 0.65, 0.7)) < 1e-8
 
-def increasing(values):
-    return all(a < b for a, b in zip(values, values[1:]))
+for i, frame in enumerate(flow_frames):
+    for face in range(5):
+        for x, y in ((9, 31), (30, 31), (42, 18), (54, 49)):
+            position = panel_position(face, (x + 0.5) / 64, (y + 0.5) / 64)
+            assert frame[(face * 64 + y) * 64 + x] == traveling_band(position, i / FRAMES, 3)
+    for x, y in ((24, 31), (29, 28), (35, 36), (31, 31)):
+        radius = abs((x - 23.5) / 16 - 0.5) + abs((y - 23.5) / 16 - 0.5)
+        assert frame[(5 * 64 + y) * 64 + x] == traveling_band(radius, i / FRAMES, 1)
 
-# Track the dark band across real mask pixels, using the circular mean so
-# a pulse crossing the first frame still has the correct direction.
-center_to_edge = [31, 23, 15, 8]
-assert increasing([dark_phase(0, x, 31) for x in center_to_edge])
-assert increasing([dark_phase(1, x, 31) for x in reversed(center_to_edge)])
-for face in (0, 1):
-    for x in center_to_edge:
-        assert shade_trace(face, x, 31) == shade_trace(face, 63 - x, 31)
-west_route = [(54, 31), (39, 25), (30, 31), (19, 31), (9, 31)]
-assert increasing([dark_phase(2, x, y) for x, y in west_route])
-for x, y in west_route:
-    assert shade_trace(2, x, y) == shade_trace(3, 63 - x, y)
-assert increasing([dark_phase(2, 54, y) for y in (14, 31, 49)])
-
-top_route = [31, 19, 9]
-outward = []
-for x in top_route:
-    trace = shade_trace(4, x, 31)
-    outward.append(min(range(9), key=lambda i: trace[i]))
-    assert trace == [trace[(-i) % 16] for i in range(16)]
-    assert trace == shade_trace(4, 63 - x, 31)
-assert increasing(outward)
-
-assert increasing([dark_phase(5, x, 31) for x in (31, 29, 26, 24)])
-for x in (31, 29, 26, 24):
-    assert shade_trace(5, x, 31) == shade_trace(5, 63 - x, 31) == shade_trace(5, 31, x)
-
-# Panels and corner caps use the approved luminance curve.
 contrast_source = (JAVA / "client/EnergyFlowContrast.java").read_text()
-dark_shade, bright_shade = (float(re.search(rf"{name} = (\d+)F / 255F", contrast_source).group(1))
-                            for name in ("DARK_SHADE", "BRIGHT_SHADE"))
-dark_luminance = float(re.search(r"DARK_LUMINANCE = ([.\d]+)F", contrast_source).group(1))
-assert "float approved = mix(0.48, 1.0, shade);" in GLOW_FRAGMENT
-assert "float approved = mix(0.82, 1.0, shade);" in GLOW_FRAGMENT
-assert "if (flow.y < flow.z) rgb = attenuateSrgb(rgb, flow.y / flow.z);" in GLOW_FRAGMENT
-assert "float weight = smoothstep(FLOW_DARK_SHADE, FLOW_BRIGHT_SHADE, shade);" in GLOW_FRAGMENT
+assert "DARK_LUMINANCE = 0.75F" in contrast_source
+assert "mix(FLOW_DARK_LUMINANCE, 1.0, shade)" in GLOW_FRAGMENT
+assert "if (flow.y == 0.0) discard;" in GLOW_FRAGMENT
+assert "attenuateSrgb(glow.rgb, flow.x / flow.y)" in GLOW_FRAGMENT
 assert "FLOW_CORNER_PIXELS" in GLOW_FRAGMENT and "FLOW_CORNER_PIXELS" in RENDERER
-assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
-assert "float activeShade = 0.82F * 255 + 0.18F * shade;" in IRIS_GLOW
-assert "float brightWeight = EnergyFlowContrast.brightWeight(shade / 255F);" in IRIS_GLOW
-assert "shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;" not in RENDERER
+assert "EnergyFlowContrast.irisRamp(Shading.ACTIVE)" in IRIS_GLOW
+assert "EnergyFlowContrast.irisRamp(Shading.IDLE)" in IRIS_GLOW
 assert "glow = Color;" in GLOW_VERTEX and "Sampler2" not in GLOW_VERTEX
 assert "IDLE_GLOW_INTENSITY = 0.8F" in RENDERER
 assert "lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY)" in RENDERER
@@ -197,29 +183,13 @@ assert "IrisGlowAtlas.renderType(lit)" in RENDERER
 assert "frame, face, color" in RENDERER
 assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
 assert ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)" in RENDERER.split("private static void drawIrisFace", 1)[1]
-def relative_luminance(rgb):
-    linear = ((v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for v in rgb)
-    return sum(v * weight for v, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-
-order = expected_order
-palette = [(255, 40, 40), (255, 255, 255), (255, 221, 0),
-           (41, 255, 50), (0, 229, 255), (224, 140, 72)]
 for face in range(6):
     positions = [i for i in range(face * 4096, (face + 1) * 4096) if flow_mask[i] == 255]
-    for current, next_frame in zip(order, order[1:] + order[:1]):
-        pair = [(flow_frames[current][i], flow_frames[next_frame][i]) for i in positions]
-        for phase in range(8):
-            samples = [(a * (8 - phase) + b * phase) / 8 for a, b in pair]
-            dark, bright = min(samples), max(samples)
-            assert dark <= dark_shade < bright_shade <= bright, (face, current, phase, dark, bright)
-            for color in palette:
-                rgb = [c / 255 for c in color]
-                peak = relative_luminance([c * (0.82 + 0.18 * bright / 255) for c in rgb])
-                trough = relative_luminance([c * (0.82 + 0.18 * dark / 255) for c in rgb]) * dark_luminance
-                assert 0.40 <= trough / peak <= 0.50, (face, current, phase, color)
+    shades = [frame[i] for frame in flow_frames for i in positions]
+    assert min(shades) == 0 and max(shades) == 255, face
 
-assert "lit ? ACTIVE_FRAME_PAIRS : IDLE_FRAME_PAIRS" in RENDERER
-assert 'pipeline.withShaderDefine("ACTIVE_GLOW")' in RENDERER
+assert "FRAME_PAIRS[state.framePair]" in RENDERER
+assert '.withShaderDefine("FLOW_DARK_LUMINANCE", EnergyFlowContrast.DARK_LUMINANCE)' in RENDERER
 assert "var hdr = collector.order(1);" in RENDERER
 assert "hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance()" in RENDERER
 assert "IrisPipelines.assignPipeline(ACTIVE_RADIANCE_PIPELINE, ShaderKey.ENTITIES_EYES)" in IRIS_GLOW

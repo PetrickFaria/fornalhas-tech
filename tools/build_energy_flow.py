@@ -1,69 +1,76 @@
-"""Rebuild the moving grayscale bands while preserving the five panel masks."""
+"""Regenerate the animation tiles using the existing channel and lens masks."""
 
-import math
+from math import hypot, sqrt
 from pathlib import Path
 
-from PIL import Image
-
 TEXTURES = Path(__file__).resolve().parents[1] / "src/main/resources/assets/fornalhastech/textures/block"
-FRAME_ORDER = (0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15)
+FRAMES = 24
 SIZE = 64
+PANELS = 5
 CORNER_SIZE = 16
 CORNER_START = (SIZE - CORNER_SIZE) // 2
 PANEL_INSET = 7 / SIZE
+PULSE_WIDTH = 0.25
+PULSE_EDGE = 0.035
+LIMIT_FADE = 0.045
 
 
-def clamp(x):
-    return max(0, min(1, x))
+def smoothstep(low, high, value):
+    t = max(0, min(1, (value - low) / (high - low)))
+    return t * t * (3 - 2 * t)
 
 
-def shade(distance, inner, outer):
-    t = clamp((distance - inner) / (outer - inner))
-    return round(171 + 84 * t * t * (3 - 2 * t))
+def traveling_band(position, phase, count):
+    half_width = PULSE_WIDTH / 2
+    distances = [abs((phase + i / count - position + 0.5) % 1 - 0.5) for i in range(count)]
+    band = 1 - smoothstep(half_width - PULSE_EDGE, half_width, min(distances))
+    # Fade at the ends of the route so rings dissolve at the boundary.
+    edge_fade = smoothstep(0, LIMIT_FADE, position) * smoothstep(0, LIMIT_FADE, 1 - position)
+    return round(255 * (1 - band * edge_fade))
 
 
-def traveling_band(position, phase):
-    distance = abs((phase - position + 0.5) % 1 - 0.5)
-    return shade(distance, 0.12, 0.34)
-
-
-def panel_shade(face, x, y, phase):
-    u = clamp((x - PANEL_INSET) / (1 - 2 * PANEL_INSET))
-    v = clamp((y - PANEL_INSET) / (1 - 2 * PANEL_INSET))
+def panel_position(face, x, y):
+    # Normalize to the luminous channels rather than the unused tile margins.
+    u = (x - PANEL_INSET) / (1 - 2 * PANEL_INSET)
+    v = (y - PANEL_INSET) / (1 - 2 * PANEL_INSET)
     if face == 0:
-        return traveling_band(abs(2 * u - 1), phase)
+        return abs(u - 0.5) + abs(v - 0.5)
     if face == 1:
-        return traveling_band(1 - abs(2 * u - 1), phase)
+        return 1 - (abs(u - 0.5) + abs(v - 0.5))
     if face in (2, 3):
-        # On the west panel U increases toward the back. On the east panel
-        # it increases toward the front. The V term carries the pulse down
-        # each vertical rail instead of lighting the whole rail at once.
+        # Normalize the 45-degree projection by its full diagonal span.
+        # West and east have opposite U axes in the model.
         toward_front = 1 - u if face == 2 else u
-        return traveling_band(0.83 * toward_front + 0.17 * v, phase)
-    distance_from_center = max(abs(2 * u - 1), abs(2 * v - 1))
-    radius = (1 - math.cos(math.tau * phase)) / 2
-    return shade(abs(distance_from_center - radius), 0.16, 0.34)
+        return (toward_front + v) / 2
+    return hypot(2 * u - 1, 2 * v - 1) / sqrt(2)
 
 
-def rebuild(frame, phase):
+def write_frame(frame, mask):
+    from PIL import Image
+
+    phase = frame / FRAMES
     path = TEXTURES / f"energy_flow_{frame}.png"
-    with Image.open(path) as original:
-        mask = original.convert("RGBA").getchannel("A").crop((0, 0, SIZE, 5 * SIZE))
-    image = Image.new("RGBA", (SIZE, 6 * SIZE))
-    for face in range(5):
+    image = Image.new("RGBA", (SIZE, (PANELS + 1) * SIZE))
+    for face in range(PANELS):
         for y in range(SIZE):
             for x in range(SIZE):
                 row = face * SIZE + y
-                gray = panel_shade(face, (x + 0.5) / SIZE, (y + 0.5) / SIZE, phase)
-                image.putpixel((x, row), (gray, gray, gray, mask.getpixel((x, row))))
+                position = panel_position(face, (x + 0.5) / SIZE, (y + 0.5) / SIZE)
+                shade = traveling_band(position, phase, 3)
+                image.putpixel((x, row), (shade, shade, shade, mask.getpixel((x, row))))
     for y in range(CORNER_SIZE):
         for x in range(CORNER_SIZE):
-            radius = max(abs(2 * (x + 0.5) / CORNER_SIZE - 1), abs(2 * (y + 0.5) / CORNER_SIZE - 1))
-            gray = traveling_band(radius, phase)
-            image.putpixel((CORNER_START + x, 5 * SIZE + CORNER_START + y), (gray, gray, gray, 255))
+            radius = abs((x + 0.5) / CORNER_SIZE - 0.5) + abs((y + 0.5) / CORNER_SIZE - 0.5)
+            shade = traveling_band(radius, phase, 1)
+            image.putpixel((CORNER_START + x, PANELS * SIZE + CORNER_START + y), (shade, shade, shade, 255))
     image.save(path, optimize=True)
+    path.with_suffix(".png.mcmeta").write_text('{"texture":{"blur":false,"clamp":true}}\n')
 
 
 if __name__ == "__main__":
-    for index, frame in enumerate(FRAME_ORDER):
-        rebuild(frame, index / len(FRAME_ORDER))
+    from PIL import Image
+
+    with Image.open(TEXTURES / "energy_flow_0.png") as original:
+        mask = original.convert("RGBA").getchannel("A").crop((0, 0, SIZE, PANELS * SIZE))
+    for frame in range(FRAMES):
+        write_frame(frame, mask)
