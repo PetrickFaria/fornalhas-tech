@@ -8,7 +8,6 @@ uniform sampler2D NextFrame;
 
 in vec2 texCoord;
 flat in vec4 glow;
-flat in float minimumBrightness;
 in float sphericalDistance;
 in float cylindricalDistance;
 out vec4 fragColor;
@@ -19,7 +18,7 @@ vec2 flowSample(vec2 uv) {
     vec4 current = textureLod(CurrentFrame, uv, 0.0);
     float next = textureLod(NextFrame, uv, 0.0).r;
     float shade = mix(current.r, next, glow.a);
-    return vec2(mix(minimumBrightness, 1.0, shade) * current.a, current.a);
+    return vec2(mix(0.48, 1.0, shade) * current.a, current.a);
 }
 
 vec2 cornerFlow(vec2 footprint, vec2 size) {

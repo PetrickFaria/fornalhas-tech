@@ -1,0 +1,7 @@
+{
+  "parent": "fornalhastech:item/core_sphere",
+  "textures": {
+    "shell": "fornalhastech:item/core_netherite_shell",
+    "particle": "fornalhastech:item/core_netherite"
+  }
+}

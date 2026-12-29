@@ -15,7 +15,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.MipmapGenerator;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.renderer.texture.ReloadableTexture;
@@ -27,10 +26,15 @@ import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 import java.io.IOException;
 
-/** Supplies grayscale animation and coverage to Iris's emissive entity pass. */
+/** Supplies identical grayscale animation frames to Iris's ambient and emissive passes. */
 final class IrisGlowAtlas extends ReloadableTexture {
-    static final RenderPipeline CHANNEL_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
-            .withLocation(id("pipeline/tech_furnace_iris_channels"))
+    private static final RenderPipeline AMBIENT_PIPELINE = lensPipeline(RenderPipelines.ENTITY_SNIPPET, "ambient");
+    private static final RenderPipeline EMISSIVE_PIPELINE = lensPipeline(RenderPipelines.ENTITY_EMISSIVE_SNIPPET, "emissive");
+    private static final Identifier LOCATION = id("textures/generated/iris_glow");
+
+    private static RenderPipeline lensPipeline(RenderPipeline.Snippet snippet, String name) {
+        return RenderPipeline.builder(snippet)
+            .withLocation(id("pipeline/tech_furnace_iris_" + name))
             .withShaderDefine("ALPHA_CUTOUT", 0.1F)
             .withShaderDefine("PER_FACE_LIGHTING")
             .withSampler("Sampler1")
@@ -38,6 +42,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
             .withCull(false)
             .withDepthWrite(false)
             .build();
+    }
     private static final int SIZE = 64;
     private static final int PADDING = 8;
     private static final int STRIDE = SIZE + 2 * PADDING;
@@ -56,16 +61,11 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int WIDTH = COLUMNS * STRIDE;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
-    private static GlowPasses idlePasses;
-    private static GlowPasses litPasses;
+    private static RenderType ambientPass;
+    private static RenderType emissivePass;
 
-    private final Identifier location;
-    private final boolean lit;
-
-    private IrisGlowAtlas(Identifier location, boolean lit) {
-        super(location);
-        this.location = location;
-        this.lit = lit;
+    private IrisGlowAtlas() {
+        super(LOCATION);
     }
 
     static boolean shadersActive() {
@@ -76,33 +76,29 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return IrisApi.getInstance().isRenderingShadowPass();
     }
 
-    static void registerChannelPipeline(RegisterRenderPipelinesEvent event) {
-        IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, CHANNEL_PIPELINE);
-        event.registerPipeline(CHANNEL_PIPELINE);
+    static void registerPipelines(RegisterRenderPipelinesEvent event) {
+        IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, AMBIENT_PIPELINE);
+        IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE);
+        event.registerPipeline(AMBIENT_PIPELINE);
+        event.registerPipeline(EMISSIVE_PIPELINE);
     }
 
-    static RenderType renderType(boolean corners, boolean lit) {
-        if (lit) {
-            if (litPasses == null) litPasses = loadPasses(true);
-            return corners ? litPasses.corner() : litPasses.channel();
+    static boolean isLensPipeline(RenderPipeline pipeline) {
+        return pipeline == AMBIENT_PIPELINE || pipeline == EMISSIVE_PIPELINE;
+    }
+
+    static RenderType renderType(boolean lit) {
+        if (ambientPass == null) {
+            Minecraft.getInstance().getTextureManager().registerAndLoad(LOCATION, new IrisGlowAtlas());
+            ambientPass = RenderType.create("tech_furnace_iris_ambient", lensSetup(AMBIENT_PIPELINE).useLightmap().createRenderSetup());
+            emissivePass = RenderType.create("tech_furnace_iris_emissive", lensSetup(EMISSIVE_PIPELINE).createRenderSetup());
         }
-        if (idlePasses == null) idlePasses = loadPasses(false);
-        return corners ? idlePasses.corner() : idlePasses.channel();
+        return lit ? emissivePass : ambientPass;
     }
 
-    private static GlowPasses loadPasses(boolean lit) {
-        Identifier location = id(lit ? "textures/generated/iris_glow_lit" : "textures/generated/iris_glow");
-        Minecraft.getInstance().getTextureManager().registerAndLoad(location, new IrisGlowAtlas(location, lit));
-        RenderType channel = RenderType.create(lit ? "tech_furnace_iris_channels_lit" : "tech_furnace_iris_channels",
-                RenderSetup.builder(CHANNEL_PIPELINE)
-                        .withTexture("Sampler0", location)
-                        .useOverlay()
-                        .sortOnUpload()
-                        .createRenderSetup());
-        return new GlowPasses(RenderTypes.entityTranslucentEmissive(location, false), channel);
+    private static RenderSetup.RenderSetupBuilder lensSetup(RenderPipeline pipeline) {
+        return RenderSetup.builder(pipeline).withTexture("Sampler0", LOCATION).useOverlay().sortOnUpload();
     }
-
-    private record GlowPasses(RenderType corner, RenderType channel) {}
 
     static int frame(int framePair, float blend) {
         return (framePair * STEPS + Math.round(blend * STEPS)) % FRAMES;
@@ -153,7 +149,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return sheet;
     }
 
-    private void writeTile(NativeImage atlas, int frame, int face, int[] current, int[] next, float blend) {
+    private static void writeTile(NativeImage atlas, int frame, int face, int[] current, int[] next, float blend) {
         int tileX = (frame % COLUMNS) * STRIDE + PADDING;
         int tileY = (frame / COLUMNS * FACES + face) * STRIDE + PADDING;
         boolean corner = face == CORNER;
@@ -169,8 +165,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 int to = next[sample];
                 float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
                 // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
-                int gray = lit ? Math.round(0.80F * 255 + 0.20F * shade)
-                        : Math.round(0.48F * 255 + 0.52F * shade);
+                int gray = Math.round(0.48F * 255 + 0.52F * shade);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;
@@ -198,12 +193,12 @@ final class IrisGlowAtlas extends ReloadableTexture {
 
     @Override
     protected void doLoad(NativeImage image) {
-        NativeImage[] levels = MipmapGenerator.generateMipLevels(location, new NativeImage[]{image}, MIP_LEVELS,
+        NativeImage[] levels = MipmapGenerator.generateMipLevels(LOCATION, new NativeImage[]{image}, MIP_LEVELS,
                 MipmapStrategy.MEAN, 0.0F);
         try {
             close();
             var device = RenderSystem.getDevice();
-            texture = device.createTexture(location::toString, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+            texture = device.createTexture(LOCATION::toString, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                     TextureFormat.RGBA8, image.getWidth(), image.getHeight(), 1, levels.length);
             textureView = device.createTextureView(texture);
             sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,

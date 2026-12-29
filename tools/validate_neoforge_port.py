@@ -87,7 +87,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.52" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.53" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -140,33 +140,32 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert len(corner_profiles) == 16
 
-# Shade is a scalar shared by the two shapes and alpha only describes coverage.
-# Keep the corners in their original pass and submit the channels to the ordinary alpha pass.
-assert "mix(minimumBrightness, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
+# Both shapes use the same shades and masks regardless of the lighting mode.
+assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
 assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
-assert "Math.round(0.80F * 255 + 0.20F * shade)" in IRIS_GLOW
-assert "minimumBrightness = mix(0.48, 0.80, lit)" in GLOW_VERTEX
+assert "vec4(Color.rgb * intensity, Color.a)" in GLOW_VERTEX
+assert "texelFetch(Sampler2, UV2 / 16, 0)" in GLOW_VERTEX
+assert "state.lit ? LightTexture.FULL_BRIGHT : state.lightCoords" in RENDERER
 assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
-assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, CHANNEL_PIPELINE)" in IRIS_GLOW
+assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT, AMBIENT_PIPELINE)" in IRIS_GLOW
+assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, EMISSIVE_PIPELINE)" in IRIS_GLOW
+assert "lensSetup(AMBIENT_PIPELINE).useLightmap()" in IRIS_GLOW
 assert ".withDepthWrite(false)" in IRIS_GLOW
 blend = (JAVA / "client/IrisChannelBlend.java").read_text()
-assert "pipeline == IrisGlowAtlas.CHANNEL_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
+assert "IrisGlowAtlas.isLensPipeline(pipeline) && IrisGlowAtlas.shadersActive()" in blend
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
-for corners in ("true", "false"):
-    assert f"IrisGlowAtlas.renderType({corners}, state.lit)" in RENDERER
-    assert f"frame, color, {corners}" in RENDERER
+assert "IrisGlowAtlas.renderType(state.lit)" in RENDERER
+assert "frame, face, color, light" in RENDERER
+assert "frame, IrisGlowAtlas.CORNER, color, light" in RENDERER
 for shades in panel_shades:
-    idle = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
-    lit = [round(0.80 * 255 + 0.20 * shade) for shade in shades]
-    assert all(active >= resting for active, resting in zip(lit, idle))
-    assert max(lit) == max(idle) == 255 and max(lit) - min(lit) >= 12
+    levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
+    assert max(levels) == 255 and max(levels) - min(levels) >= 30
 
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
-assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 4
+assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
 assert "IrisApi.getInstance().isShaderPackInUse()" in IRIS_GLOW
-assert "RenderTypes.entityTranslucentEmissive(location, false)" in IRIS_GLOW
 assert "MipmapGenerator.generateMipLevels" in IRIS_GLOW
 assert ".withCull(true)" in RENDERER
 assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
@@ -499,4 +498,56 @@ for x, y in (("INPUT_X", "INPUT_Y"), ("INPUT_X", "FUEL_Y"), ("OUTPUT_X", "OUTPUT
     assert background.index("else nativeSlot(") < background.index(border)
 assert re.search(r"void render\(GuiGraphics [^)]*\)\s*\{\s*"
                  r"super\.render\([^;]+;\s*renderTooltip\([^;]+;\s*\}", screen)
-print("Checks passed: geometry, coplanar faces, black appearance, glow palette, masks, particles and animation resources.")
+
+# Only held display contexts opt into the 3D model.
+hands = {"firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand"}
+item_models = ASSETS / "models/item"
+item_textures = ASSETS / "textures/item"
+core_sprites = {
+    "base": "f301e1084a58dee56688143b9a425903c0f6caae805b23c8a0bb167044435b39",
+    "iron": "f9d28561d856f60052d5142b263c7fa07a461596f2e8b2666cacccf4eb254218",
+    "gold": "dcb134a754e703f5e0d5e70fda8dea8e66442597729c0743e1c83bc358cff169",
+    "emerald": "cf972af6ba2337be37ee4a692472d16ce8814f551658ec7720f46266cfeba35e",
+    "diamond": "225d5e64037dfaae5bcac8ff76c040bc315b94b2717d2b9fe0dc6e9ca6d2f21e",
+    "netherite": "31ca68d1febf5ea02d03f23266b69d24bf9dbe2ec59a085ddcc5479e6dc26f6b",
+}
+for tier, digest in core_sprites.items():
+    name = f"core_{tier}"
+    assert sha(item_textures / f"{name}.png") == digest
+    assert png_info(item_textures / f"{name}_shell.png") == (64, 64, 8, 2)
+    definition = json.loads((ASSETS / "items" / f"{name}.json").read_text())["model"]
+    assert definition["type"] == "minecraft:select" and definition["property"] == "minecraft:display_context"
+    (held_case,) = definition["cases"]
+    assert set(held_case["when"]) == hands
+    assert held_case["model"] == {"type": "minecraft:model", "model": f"fornalhastech:item/{name}_held"}
+    assert definition["fallback"] == {"type": "minecraft:model", "model": f"fornalhastech:item/{name}"}
+    sprite = json.loads((item_models / f"{name}.json").read_text())
+    assert sprite == {"parent": "minecraft:item/generated", "textures": {"layer0": f"fornalhastech:item/{name}"}}
+    shell = json.loads((item_models / f"{name}_held.json").read_text())
+    assert shell["parent"] == "fornalhastech:item/core_sphere"
+    assert shell["textures"]["shell"] == f"fornalhastech:item/{name}_shell"
+
+# The shell is the closed surface of a centered, symmetric voxel sphere.
+core = json.loads((item_models / "core_sphere.json").read_text())
+assert set(core["display"]) == hands
+directions = {"west": (0, -1), "east": (0, 1), "down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1)}
+assert len(core["elements"]) < 160
+surface = set()
+for element in core["elements"]:
+    ((face, quad),) = element["faces"].items()
+    axis, sign = directions[face]
+    assert all(3 <= x <= 13 for x in element["from"] + element["to"])
+    start, end = ([round((x - 3) * 9 / 10) for x in element[key]] for key in ("from", "to"))
+    assert start[axis] == end[axis]
+    assert quad["texture"] == "#shell" and all(0 <= u <= 16 for u in quad["uv"])
+    start[axis] -= sign > 0
+    end[axis] = start[axis] + 1
+    tiles = {(face, x, y, z) for x in range(start[0], end[0]) for y in range(start[1], end[1])
+             for z in range(start[2], end[2])}
+    assert tiles and surface.isdisjoint(tiles), ("duplicate core faces", element)
+    surface.update(tiles)
+voxels = {(x, y, z) for x in range(9) for y in range(9) for z in range(9)
+          if (x - 4)**2 + (y - 4)**2 + (z - 4)**2 <= 19}
+assert surface == {(face, *pos) for pos in voxels for face, (axis, sign) in directions.items()
+                   if tuple(value + (sign if i == axis else 0) for i, value in enumerate(pos)) not in voxels}
+print("Checks passed: furnace geometry, black appearance, light passes, masks, particles, core models and sprites.")

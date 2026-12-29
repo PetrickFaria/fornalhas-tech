@@ -1,0 +1,7 @@
+{
+  "parent": "fornalhastech:item/core_sphere",
+  "textures": {
+    "shell": "fornalhastech:item/core_base_shell",
+    "particle": "fornalhastech:item/core_base"
+  }
+}
