@@ -85,7 +85,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.46" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.47" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -116,6 +116,7 @@ new_hashes = {
     15: "109c77de63888026f7629052115e2d6bf26f134af6e4d37b1aa0625482e7f77c",
 }
 flow_mask = None
+corner_profiles = set()
 for i, expected in {**old_hashes, **new_hashes}.items():
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
     assert sha(image) == expected, (i, sha(image))
@@ -124,8 +125,14 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     mask = bytes(pixel[3] for pixel in frame)
     assert flow_mask is None or mask == flow_mask, ("mask changes during animation", i)
     flow_mask = mask
+    strip = [frame[y * 64 + 8] for y in range(7, 28)]
+    assert all(pixel[3] == 255 for pixel in strip)
+    profile = tuple(pixel[0] for pixel in strip)
+    assert len(set(profile)) > 1, ("corner has no spatial flow", i)
+    corner_profiles.add(profile)
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
+assert len(corner_profiles) == 16
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 3
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
@@ -161,8 +168,10 @@ corner_size = dimensions["CORNER_SIZE"]
 assert casing_inset == 0.75
 assert casing_inset - corner_inset == 0.34375
 assert abs(corner_size - 0.9 * 3.9375) < 1e-9
-light_size = 0.4921875
-light_depth = 0.024609375
+light_size = 5 * 0.4921875
+light_depth = 0.203125
+assert (corner_size - light_size) / 2 > 0.5
+assert corner_inset + light_depth < casing_inset
 assert f"CORNER_LIGHT_SIZE = {light_size}F;" in RENDERER
 assert f"CORNER_LIGHT_DEPTH = {light_depth}F;" in RENDERER
 
@@ -193,13 +202,42 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                 for a in range(3)
             ), ("detail outside corner", model_name, detail["name"])
         caps = {next(iter(e["faces"])): e for e in groups[i] if e["name"].endswith("_cap")}
+        corner_faces = ((4, "west", "east"), (2, "down", "up"), (1, "north", "south"))
+        for axis, (bit, near_face, far_face) in enumerate(corner_faces):
+            far = bool(i & bit)
+            face = far_face if far else near_face
+            outer = (body["to"] if far else body["from"])[axis]
+            inner = outer - light_depth if far else outer + light_depth
+            prefix = f"vertex126_{i}_{face}"
+            walls = [e for e in groups[i] if e["name"].startswith(prefix + "_wall_")]
+            rims = [e for e in groups[i] if e["name"].startswith(prefix + "_rim_")]
+            assert len(walls) == len(rims) == 4
+            assert all((e["from"][axis], e["to"][axis]) == tuple(sorted((inner, outer))) for e in walls)
+            assert all(e["from"][axis] == e["to"][axis] == outer for e in rims)
+            tangents = tuple(a for a in range(3) if a != axis)
+            for tangent in tangents:
+                middle = (body["from"][tangent] + body["to"][tangent]) / 2
+                limits = [e["from"][tangent] for e in walls if e["from"][tangent] == e["to"][tangent]]
+                assert len(limits) == 2
+                assert all(abs(value - expected) < 1e-8 for value, expected in zip(
+                    sorted(limits), (middle - light_size / 2, middle + light_size / 2)))
+            for panel in model["elements"]:
+                if panel["name"].startswith("vertex126_") or face not in panel["faces"]:
+                    continue
+                plane = panel["to" if far else "from"][axis]
+                behind = plane < inner if far else plane > inner
+                if not behind:
+                    opening = tuple((body["from"][a] + body["to"][a]) / 2 for a in tangents)
+                    assert any(
+                        min(panel["to"][a], center + light_size / 2)
+                        <= max(panel["from"][a], center - light_size / 2)
+                        for a, center in zip(tangents, opening)
+                    ), ("body hides corner opening", model_name, i, face, panel["name"])
         if model_name == "tech_furnace_base_animated.json":
             assert not caps, "the renderer draws the light caps in the animated model"
         else:
             assert len(caps) == 3
-            for axis, (bit, near_face, far_face) in enumerate(((4, "west", "east"),
-                                                              (2, "down", "up"),
-                                                              (1, "north", "south"))):
+            for axis, (bit, near_face, far_face) in enumerate(corner_faces):
                 far = bool(i & bit)
                 cap = caps[far_face if far else near_face]
                 depth = 16 - corner_inset - light_depth if far else corner_inset + light_depth
@@ -265,8 +303,12 @@ assert "!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return" in RE
 assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
-# Record the 1.0.40 pixels outside each dark metal panel, including their positions.
-# This keeps the silver, emissive channels, and recessed black contours intact.
+# Record the 1.0.40 pixels outside the dark plates. The selected silver
+# uprights and diagonal bevels now replace part of those original plates.
+side_silver = {(x, y) for y in range(14, 50) for x in (*range(1, 6), *range(58, 63))}
+side_silver.update((y + 2, y) for y in range(11, 28))
+side_silver.update((y - 5, y) for y in range(19, 35))
+side_pixels = {}
 protected_face_hashes = {
     "north": "870e8082894fb49d5c07210b8cca7613571de7c317e4c5d99d49f061b18b8e64",
     "south": "fef396ab0ce9ffff1c8c146c19066064655da4f14d96a9cb0e3dcc4d3b406af9",
@@ -281,8 +323,16 @@ for face, expected in protected_face_hashes.items():
     assert base_size == mask_size == (64, 64)
     protected = bytearray()
     plate_tones = set()
-    for rgba, mask in zip(base_pixels, mask_pixels):
+    for i, (rgba, mask) in enumerate(zip(base_pixels, mask_pixels)):
         rgb = rgba[:3]
+        y, x = divmod(i, 64)
+        if face == "west":
+            x = 63 - x
+        if face in ("east", "west") and (x, y) in side_silver:
+            assert rgba[3] == 255 and mask[3] == 0 and min(rgb) >= 150
+            protected.extend(b"\0" * 4)
+            side_pixels[face, x, y] = rgba
+            continue
         dark_panel = (rgba[3] == 255 and mask[3] == 0
                       and 20 <= min(rgb) <= max(rgb) <= 85 and max(rgb) - min(rgb) <= 8)
         if dark_panel:
@@ -292,6 +342,7 @@ for face, expected in protected_face_hashes.items():
             protected.extend(rgba)
     assert hashlib.sha256(protected).hexdigest() == expected, ("protected face pixels", face)
     assert len(plate_tones) >= 20, ("flat dark plate", face)
+assert all(side_pixels["east", x, y] == side_pixels["west", x, y] for x, y in side_silver)
 
 # The empty appearance uses neutral copies on the five colorable faces only.
 # Each copy preserves all non-emissive pixels, while every emissive-mask pixel

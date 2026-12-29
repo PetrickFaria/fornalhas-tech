@@ -51,8 +51,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     // Three emissive caps per corner, with the same recess and opening as the baked model.
     private static final float[][][] CORNER_VERTICES = new float[24][4][3];
     private static final Direction[] CORNER_NORMALS = new Direction[CORNER_VERTICES.length];
-    private static final float CORNER_LIGHT_SIZE = 0.4921875F;
-    private static final float CORNER_LIGHT_DEPTH = 0.024609375F;
+    private static final float CORNER_LIGHT_SIZE = 2.4609375F;
+    private static final float CORNER_LIGHT_DEPTH = 0.203125F;
+    private static final float CORNER_FACE_RATIO = TechFurnaceBlock.CORNER_SIZE / CORNER_LIGHT_SIZE;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
     static final RenderPipeline GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
             .withLocation(id("pipeline/tech_furnace_glow"))
@@ -111,13 +112,11 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static void buildCornerQuads() {
         Direction[] negativeSides = {Direction.WEST, Direction.DOWN, Direction.NORTH};
         float edge = TechFurnaceBlock.CORNER_INSET;
-        float center = edge + TechFurnaceBlock.CORNER_SIZE / 2F;
         float depth = edge + CORNER_LIGHT_DEPTH;
-        // The padded quad covers fragments whose pixel footprint overlaps the
-        // original opening. The shader masks the rest of the quad.
-        float halfQuad = 2F * CORNER_LIGHT_SIZE;
-        float low = center - halfQuad;
-        float high = center + halfQuad;
+        // Use the surrounding metal frame for antialiasing padding without
+        // extending the quad past the corner cube.
+        float low = edge;
+        float high = edge + TechFurnaceBlock.CORNER_SIZE;
         float[][][] nearCorner = {
             {{depth,high,low},{depth,low,low},{depth,low,high},{depth,high,high}},
             {{low,depth,high},{low,depth,low},{high,depth,low},{high,depth,high}},
@@ -144,6 +143,10 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     private static float casing(float coordinate) {
         float inset = TechFurnaceBlock.CASING_INSET / 16F;
         return inset + coordinate * (1F - 2F * inset);
+    }
+
+    private static float cornerCoordinate(float coordinate) {
+        return 0.5F + (coordinate - 0.5F) * CORNER_FACE_RATIO;
     }
 
     // Weak keys release clocks when the client unloads/replaces a block entity.
@@ -279,7 +282,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 float[] p = face[vertex];
                 // Negative V reserves these coordinates for the corner mask.
                 out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, blend)
-                    .setUv(4F * UV[vertex][0] - 1.5F, 4F * UV[vertex][1] - 4.5F);
+                    .setUv(cornerCoordinate(UV[vertex][0]), cornerCoordinate(UV[vertex][1]) - 3F);
             }
         }
     }
@@ -308,9 +311,15 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         if ((cameraDepth - faceDepth) * normal.getAxisDirection().getStep() <= 0.0) return;
         for (int vertex = 0; vertex < 4; vertex++) {
             float[] p = quad[vertex];
+            float u = UV[vertex][0];
+            float v = UV[vertex][1];
+            if (!panel) {
+                u = IrisGlowAtlas.cornerUv(cornerCoordinate(u));
+                v = IrisGlowAtlas.cornerUv(cornerCoordinate(v));
+            }
             out.addVertex(matrix, panel ? casing(p[0]) : p[0], panel ? casing(p[1]) : p[1], panel ? casing(p[2]) : p[2])
                     .setColor(color)
-                    .setUv(IrisGlowAtlas.u(frame, UV[vertex][0]), IrisGlowAtlas.v(frame, tile, UV[vertex][1]))
+                    .setUv(IrisGlowAtlas.u(frame, u), IrisGlowAtlas.v(frame, tile, v))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(pose, normal.getStepX(), normal.getStepY(), normal.getStepZ());
         }

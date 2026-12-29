@@ -27,7 +27,13 @@ vec2 cornerFlow(vec2 footprint, vec2 size) {
     vec2 halfPixel = max(footprint * 0.5, vec2(0.0001));
     vec2 overlap = min(coord + halfPixel, 1.0) - max(coord - halfPixel, 0.0);
     vec2 coverage = clamp(overlap / (2.0 * halfPixel), 0.0, 1.0);
-    return flowSample(vec2(8.5, 7.5) / size) * (coverage.x * coverage.y);
+    // Match the flowing strip in IrisGlowAtlas. Interpolate between texel
+    // centers to keep the moving highlight smooth on the larger square.
+    float row = mix(7.0, 27.0, clamp(coord.y, 0.0, 1.0));
+    float first = floor(row);
+    vec2 a = flowSample(vec2(8.5, first + 0.5) / size);
+    vec2 b = flowSample(vec2(8.5, min(first + 1.0, 27.0) + 0.5) / size);
+    return mix(a, b, fract(row)) * (coverage.x * coverage.y);
 }
 
 vec2 panelFlow(vec2 dx, vec2 dy, vec2 size) {
