@@ -85,7 +85,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.48" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.49" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -302,18 +302,23 @@ assert "!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return" in RE
 assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
-# Keep four-pixel silver uprights. The surrounding graphite and the sides
-# of the diagonal use the exact material from 1.0.46 again.
-side_silver = {(x, y) for y in range(15, 49) for x in (*range(1, 5), *range(59, 63))}
+# Match the black–graphite–black border on the inside of the channel.
+vertical_faces = ("north", "south", "east", "west")
+upright_rows = range(15, 49)
+upright_silver = {(x, y) for y in upright_rows for x in (*range(1, 4), *range(60, 63))}
+upright_outline = {(x, y) for y in upright_rows for x in (4, 59)}
+upright_pixels_to_check = upright_silver | upright_outline
+previous_silver = {(x, y) for y in upright_rows for x in (*range(1, 5), *range(59, 63))}
 restored_border = {(x, y) for y in range(14, 50) for x in (*range(1, 6), *range(58, 63))}
 restored_border.update((y + 2, y) for y in range(11, 28))
 restored_border.update((y - 5, y) for y in range(19, 35))
-restored_border -= side_silver
+restored_border -= previous_silver
 restored_border_hashes = {
     "east": "67cf4d8b1d2b1772e9c2ac093e6414f00afbcdf9ff1355ba9ba51fdc2d5e47fe",
     "west": "d596a3cbbb1c79810805742d17cc711b9cf1fe23ebe0c667458558f95896bba5",
 }
-side_pixels = {}
+upright_pixels = {}
+preserved_vertical_pixels = bytearray()
 protected_face_hashes = {
     "north": "870e8082894fb49d5c07210b8cca7613571de7c317e4c5d99d49f061b18b8e64",
     "south": "fef396ab0ce9ffff1c8c146c19066064655da4f14d96a9cb0e3dcc4d3b406af9",
@@ -330,17 +335,30 @@ for face, expected in protected_face_hashes.items():
         indices = [y * 64 + (x if face == "east" else 63 - x) for x, y in sorted(restored_border)]
         dark_pixels = bytes(channel for i in indices for channel in base_pixels[i])
         assert hashlib.sha256(dark_pixels).hexdigest() == restored_border_hashes[face], face
+    if face in vertical_faces:
+        for y in upright_rows:
+            for black, graphite, inner, glow in ((4, 5, 6, 7), (59, 58, 57, 56)):
+                assert all(base_pixels[y * 64 + x] == (0, 0, 0, 255) for x in (black, inner))
+                assert 20 <= min(base_pixels[y * 64 + graphite][:3]) <= max(base_pixels[y * 64 + graphite][:3]) <= 85
+                assert all(mask_pixels[y * 64 + x][3] == 0 for x in (black, graphite, inner))
+                assert mask_pixels[y * 64 + glow][3] == 255
     protected = bytearray()
     plate_tones = set()
     for i, (rgba, mask) in enumerate(zip(base_pixels, mask_pixels)):
         rgb = rgba[:3]
         y, x = divmod(i, 64)
+        if face in vertical_faces:
+            affected = (x, y) in upright_outline or (face in ("north", "south") and (x, y) in upright_silver)
+            if not affected:
+                preserved_vertical_pixels.extend(rgba)
         if face == "west":
             x = 63 - x
-        if face in ("east", "west") and (x, y) in side_silver:
-            assert rgba[3] == 255 and mask[3] == 0 and min(rgb) >= 150
+        if face in vertical_faces and (x, y) in upright_pixels_to_check:
+            assert rgba[3] == 255 and mask[3] == 0
+            if (x, y) in upright_silver:
+                assert min(rgb) >= 150
+                upright_pixels[face, x, y] = rgba
             protected.extend(b"\0" * 4)
-            side_pixels[face, x, y] = rgba
             continue
         dark_panel = (rgba[3] == 255 and mask[3] == 0
                       and 20 <= min(rgb) <= max(rgb) <= 85 and max(rgb) - min(rgb) <= 8)
@@ -351,7 +369,10 @@ for face, expected in protected_face_hashes.items():
             protected.extend(rgba)
     assert hashlib.sha256(protected).hexdigest() == expected, ("protected face pixels", face)
     assert len(plate_tones) >= 20, ("flat dark plate", face)
-assert all(side_pixels["east", x, y] == side_pixels["west", x, y] for x, y in side_silver)
+assert hashlib.sha256(preserved_vertical_pixels).hexdigest() == "25c576e887167dc4f8519c2286b5528b07a0e4d373e9eddf8cee6ecb3415c88e"
+assert all(upright_pixels["east", x, y] == upright_pixels["west", x, y] for x, y in upright_silver)
+assert all(upright_pixels[face, x, y] == upright_pixels[face, 63 - x, y]
+           for face in ("north", "south") for x, y in upright_silver)
 
 # The empty appearance uses neutral copies on the five colorable faces only.
 # Each copy preserves all non-emissive pixels, while every emissive-mask pixel
