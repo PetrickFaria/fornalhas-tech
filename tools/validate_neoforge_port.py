@@ -176,16 +176,15 @@ assert f"CORNER_LIGHT_SIZE = {light_size}F;" in RENDERER
 assert f"CORNER_LIGHT_DEPTH = {light_depth}F;" in RENDERER
 
 # Preserve the light openings and check the mirrored metal geometry.
-for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
-                                   ("tech_furnace_base_neutral_geometry.json", 28),
-                                   ("tech_furnace_base.json", 28)):
+for model_name in ("tech_furnace_base_animated.json", "tech_furnace_base_neutral_geometry.json",
+                   "tech_furnace_base.json"):
     model = json.loads((ASSETS / f"models/block/{model_name}").read_text())
     groups = {i: [] for i in range(8)}
     for element in model["elements"]:
         name = element.get("name", "")
         if name.startswith("vertex126_"):
             groups[int(name.split("_", 2)[1])].append(element)
-    assert all(len(groups[i]) == expected_parts for i in range(8))
+    assert all(len(groups[i]) == 28 for i in range(8))
     for i in range(8):
         body = next(e for e in groups[i] if e["name"] == f"vertex126_{i}_body")
         far_inset = 16 - corner_inset - corner_size
@@ -202,12 +201,24 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                 for a in range(3)
             ), ("detail outside corner", model_name, detail["name"])
         caps = {next(iter(e["faces"])): e for e in groups[i] if e["name"].endswith("_cap")}
+        animated = model_name == "tech_furnace_base_animated.json"
+        backings = {next(iter(e["faces"])): e for e in groups[i] if e["name"].endswith("_backing")}
+        assert len(caps) == (0 if animated else 3)
+        assert len(backings) == (3 if animated else 0)
         corner_faces = ((4, "west", "east"), (2, "down", "up"), (1, "north", "south"))
         for axis, (bit, near_face, far_face) in enumerate(corner_faces):
             far = bool(i & bit)
             face = far_face if far else near_face
             outer = (body["to"] if far else body["from"])[axis]
             inner = outer - light_depth if far else outer + light_depth
+            floor = inner
+            surface = backings[face] if animated else caps[face]
+            if animated:
+                # Keep the dark backing behind the animated face and ahead
+                # of the glowing body channels that it needs to occlude.
+                floor += -0.015625 if far else 0.015625
+                assert surface["faces"][face]["texture"] == "#corner_neutral"
+            assert all(abs(surface[bound][axis] - floor) < 1e-8 for bound in ("from", "to"))
             prefix = f"vertex126_{i}_{face}"
             walls = [e for e in groups[i] if e["name"].startswith(prefix + "_wall_")]
             rims = [e for e in groups[i] if e["name"].startswith(prefix + "_rim_")]
@@ -217,6 +228,8 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
             tangents = tuple(a for a in range(3) if a != axis)
             for tangent in tangents:
                 middle = (body["from"][tangent] + body["to"][tangent]) / 2
+                assert abs(surface["from"][tangent] - (middle - light_size / 2)) < 1e-8
+                assert abs(surface["to"][tangent] - (middle + light_size / 2)) < 1e-8
                 limits = [e["from"][tangent] for e in walls if e["from"][tangent] == e["to"][tangent]]
                 assert len(limits) == 2
                 assert all(abs(value - expected) < 1e-8 for value, expected in zip(
@@ -225,7 +238,7 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                 if panel["name"].startswith("vertex126_") or face not in panel["faces"]:
                     continue
                 plane = panel["to" if far else "from"][axis]
-                behind = plane < inner if far else plane > inner
+                behind = plane < floor if far else plane > floor
                 if not behind:
                     opening = tuple((body["from"][a] + body["to"][a]) / 2 for a in tangents)
                     assert any(
@@ -233,20 +246,6 @@ for model_name, expected_parts in (("tech_furnace_base_animated.json", 25),
                         <= max(panel["from"][a], center - light_size / 2)
                         for a, center in zip(tangents, opening)
                     ), ("body hides corner opening", model_name, i, face, panel["name"])
-        if model_name == "tech_furnace_base_animated.json":
-            assert not caps, "the renderer draws the light caps in the animated model"
-        else:
-            assert len(caps) == 3
-            for axis, (bit, near_face, far_face) in enumerate(corner_faces):
-                far = bool(i & bit)
-                cap = caps[far_face if far else near_face]
-                depth = 16 - corner_inset - light_depth if far else corner_inset + light_depth
-                assert all(abs(cap[bound][axis] - depth) < 1e-8 for bound in ("from", "to"))
-                for tangent in (a for a in range(3) if a != axis):
-                    assert abs(cap["to"][tangent] - cap["from"][tangent] - light_size) < 1e-9
-                    cap_center = (cap["to"][tangent] + cap["from"][tangent]) / 2
-                    face_center = (body["to"][tangent] + body["from"][tangent]) / 2
-                    assert abs(cap_center - face_center) < 1e-9
     shell = [e for e in model["elements"] if not e["name"].startswith("vertex126_")]
     assert all(0.63 < value < 15.37 for e in shell for edge in ("from", "to") for value in e[edge])
 assert "TechFurnaceBlock.CORNER_INSET" in RENDERER
