@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.crafting.RecipePropertySet;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -57,7 +58,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         });
         addSlot(new Slot(container, 1, INPUT_X, FUEL_Y) {
             @Override public boolean mayPlace(ItemStack stack) {
-                return stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0;
+                return isFuel(stack);
             }
         });
         addSlot(new Slot(container, 2, OUTPUT_X, OUTPUT_Y) {
@@ -164,15 +165,22 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
 
     @Override public boolean stillValid(Player player) { return furnace.stillValid(player); }
 
-    private boolean isProcessable(ItemStack stack) {
-        if (stack.isEmpty() || isComponent(stack) || !(level instanceof ServerLevel server)) return false;
-        RecipeType<? extends AbstractCookingRecipe> type =
-                furnace.getItem(4).is(ModItems.MODULE_BLAST_FURNACE.get()) ? RecipeType.BLASTING
-                : furnace.getItem(4).is(ModItems.MODULE_SMOKER.get()) ? RecipeType.SMOKING : RecipeType.SMELTING;
-        return server.recipeAccess().getRecipeFor(type, new SingleRecipeInput(stack), server).isPresent();
+    private RecipeType<? extends AbstractCookingRecipe> recipeType() {
+        return TechFurnaceEntity.recipeType(furnace.getItem(4));
     }
 
-    private boolean isFuel(ItemStack stack) { return stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0; }
+    private boolean isProcessable(ItemStack stack) {
+        var type = recipeType();
+        if (level instanceof ServerLevel server) {
+            return server.recipeAccess().getRecipeFor(type, new SingleRecipeInput(stack), server).isPresent();
+        }
+        // The client receives ingredient sets, while the server evaluates the full recipe.
+        var input = type == RecipeType.BLASTING ? RecipePropertySet.BLAST_FURNACE_INPUT
+                : type == RecipeType.SMOKING ? RecipePropertySet.SMOKER_INPUT : RecipePropertySet.FURNACE_INPUT;
+        return level.recipeAccess().propertySet(input).test(stack);
+    }
+
+    private boolean isFuel(ItemStack stack) { return stack.getBurnTime(recipeType(), level.fuelValues()) > 0; }
 
     @Override public ItemStack quickMoveStack(Player player, int index) {
         if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;
@@ -183,16 +191,15 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
 
         if (index < 6) {
             if (!moveItemStackTo(stack, 6, slots.size(), true)) return ItemStack.EMPTY;
+        } else if (isCore(stack)) {
+            if (!moveItemStackTo(stack, 3, 4, false)) return ItemStack.EMPTY;
+        } else if (isModule(stack)) {
+            if (!moveItemStackTo(stack, 4, 5, false)) return ItemStack.EMPTY;
         } else {
-            int start;
-            int end;
-            if (isCore(stack)) { start = 3; end = 4; }
-            else if (isModule(stack)) { start = 4; end = 5; }
-            else if (isProcessable(stack)) { start = 0; end = 1; }
-            else if (isFuel(stack)) { start = 1; end = 2; }
-            else return ItemStack.EMPTY;
-            // A recognized item has one destination; full slots do not cause fallback or loss.
-            if (!moveItemStackTo(stack, start, end, false)) return ItemStack.EMPTY;
+            // Both moves use the actual destination limits, including when Stackpack is loaded.
+            if (isProcessable(stack)) moveItemStackTo(stack, 0, 1, false);
+            if (!stack.isEmpty() && isFuel(stack)) moveItemStackTo(stack, 1, 2, false);
+            if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
         }
 
         if (stack.isEmpty()) source.set(ItemStack.EMPTY);

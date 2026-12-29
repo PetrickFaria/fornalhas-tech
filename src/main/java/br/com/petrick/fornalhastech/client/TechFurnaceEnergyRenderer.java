@@ -161,6 +161,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         int framePair;
         float blend;
         int color;
+        boolean lit;
     }
 
     @Override
@@ -189,6 +190,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         renderState.framePair = phaseFrame;
         renderState.blend = (float) (phase - phaseFrame);
         renderState.color = glowColor(colorIndex);
+        renderState.lit = lit;
     }
 
     @Override
@@ -218,9 +220,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(false),
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(false, state.lit),
                         (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, false));
-                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(true),
+                collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(true, state.lit),
                         (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, true));
             }
         } else {
@@ -228,8 +230,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             float r = ((color >> 16) & 255) / 255F;
             float g = ((color >> 8) & 255) / 255F;
             float b = (color & 255) / 255F;
+            boolean lit = state.lit;
             collector.submitCustomGeometry(poses, FRAME_PAIRS[state.framePair],
-                    (pose, out) -> drawGlow(pose, out, r, g, b, blend));
+                    (pose, out) -> drawGlow(pose, out, r, g, b, blend, lit));
         }
         poses.popPose();
     }
@@ -271,12 +274,14 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void drawGlow(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float blend) {
+    private static void drawGlow(PoseStack.Pose pose, VertexConsumer out, float r, float g, float b, float blend, boolean lit) {
+        // The vertex shader decodes the working state from an unused range of U.
+        float litOffset = lit ? 8F : 0F;
         for (int face = 0; face < VERTICES.length; face++) {
             for (int vertex = 0; vertex < 4; vertex++) {
                 float[] p = VERTICES[face][vertex];
                 out.addVertex(pose, casing(p[0]), casing(p[1]), casing(p[2])).setColor(r, g, b, blend)
-                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / VERTICES.length);
+                    .setUv(UV[vertex][0] + litOffset, (face + UV[vertex][1]) / VERTICES.length);
             }
         }
         for (float[][] face : CORNER_VERTICES) {
@@ -284,7 +289,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 float[] p = face[vertex];
                 // Negative V reserves these coordinates for the corner mask.
                 out.addVertex(pose, p[0], p[1], p[2]).setColor(r, g, b, blend)
-                    .setUv(cornerCoordinate(UV[vertex][0]), cornerCoordinate(UV[vertex][1]) - 3F);
+                    .setUv(cornerCoordinate(UV[vertex][0]) + litOffset, cornerCoordinate(UV[vertex][1]) - 3F);
             }
         }
     }

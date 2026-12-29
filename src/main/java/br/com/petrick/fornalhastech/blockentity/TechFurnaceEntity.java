@@ -97,8 +97,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         boolean oldLit = state.getValue(TechFurnaceBlock.LIT);
         boolean oldCore = state.getValue(TechFurnaceBlock.CORE);
         int mode = furnace.mode();
-        RecipeType<? extends AbstractCookingRecipe> recipeType = mode == 1 ? RecipeType.BLASTING
-                : mode == 2 ? RecipeType.SMOKING : RecipeType.SMELTING;
+        var recipeType = recipeType(mode);
         AbstractCookingRecipe recipe = furnace.findRecipe(recipeType);
         ItemStack result = recipe == null ? ItemStack.EMPTY : furnace.assemble(recipe);
         boolean canCook = !result.isEmpty() && furnace.canOutput(result);
@@ -112,7 +111,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
             int budget = FuelWork.step(speed, furnace.cook, furnace.cookTotal);
             int progressed = 0;
             while (budget > 0) {
-                if (furnace.burn <= 0) furnace.startBurning();
+                if (furnace.burn <= 0) furnace.startBurning(recipeType);
                 if (furnace.burn <= 0) break;
                 int used = Math.min(budget, furnace.burn);
                 furnace.burn -= used;
@@ -138,7 +137,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         // next unit now; its burn clock is first charged on the next server tick.
         if (furnace.burn <= 0
                 && FuelWork.shouldPrimeNextTick(furnace.burn, furnace.hasRecipeWork(recipeType))) {
-            furnace.startBurning();
+            furnace.startBurning(recipeType);
         }
         boolean lit = furnace.burn > 0;
 
@@ -158,9 +157,9 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         return nextRecipe != null && canOutput(assemble(nextRecipe));
     }
 
-    private void startBurning() {
+    private void startBurning(RecipeType<? extends AbstractCookingRecipe> type) {
         ItemStack fuel = items.get(1);
-        int duration = fuel.getBurnTime(RecipeType.SMELTING, level.fuelValues());
+        int duration = fuel.getBurnTime(type, level.fuelValues());
         if (duration <= 0) return;
 
         burn = duration;
@@ -211,8 +210,20 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     private int mode() {
-        return items.get(4).is(ModItems.MODULE_BLAST_FURNACE.get()) ? 1
-                : items.get(4).is(ModItems.MODULE_SMOKER.get()) ? 2 : 0;
+        return mode(items.get(4));
+    }
+
+    private static int mode(ItemStack module) {
+        return module.is(ModItems.MODULE_BLAST_FURNACE.get()) ? 1
+                : module.is(ModItems.MODULE_SMOKER.get()) ? 2 : 0;
+    }
+
+    public static RecipeType<? extends AbstractCookingRecipe> recipeType(ItemStack module) {
+        return recipeType(mode(module));
+    }
+
+    private static RecipeType<? extends AbstractCookingRecipe> recipeType(int mode) {
+        return mode == 1 ? RecipeType.BLASTING : mode == 2 ? RecipeType.SMOKING : RecipeType.SMELTING;
     }
 
     public int coreTier() { return coreTier(items.get(3)); }
@@ -407,7 +418,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     @Override public boolean canPlaceItem(int index, ItemStack stack) {
         return switch (index) {
             case 0 -> !isComponent(stack);
-            case 1 -> level != null && stack.getBurnTime(RecipeType.SMELTING, level.fuelValues()) > 0;
+            case 1 -> level != null && stack.getBurnTime(recipeType(items.get(4)), level.fuelValues()) > 0;
             case 3 -> items.get(3).isEmpty() && isCore(stack);
             case 4 -> items.get(4).isEmpty() && isModule(stack);
             default -> false;

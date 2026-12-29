@@ -10,6 +10,7 @@ in vec4 Color;
 
 out vec2 texCoord;
 flat out vec4 glow;
+flat out float minimumBrightness;
 out float sphericalDistance;
 out float cylindricalDistance;
 
@@ -25,7 +26,9 @@ void main() {
         float depthShift = min(maxShift, 48.0 / 16777216.0);
         gl_Position.z -= depthShift * gl_Position.w;
     }
-    texCoord = UV0;
+    float lit = step(4.0, UV0.x);
+    texCoord = vec2(UV0.x - lit * 8.0, UV0.y);
+    minimumBrightness = mix(0.48, 0.80, lit);
     glow = Color;
     sphericalDistance = fog_spherical_distance(Position);
     cylindricalDistance = fog_cylindrical_distance(Position);

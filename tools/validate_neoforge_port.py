@@ -21,6 +21,7 @@ PHASE = (JAVA / "client/EnergyFlowPhase.java").read_text()
 RENDERER = (JAVA / "client/TechFurnaceEnergyRenderer.java").read_text()
 IRIS_GLOW = (JAVA / "client/IrisGlowAtlas.java").read_text()
 GLOW_FRAGMENT = (ASSETS / "shaders/core/tech_furnace_glow.fsh").read_text()
+GLOW_VERTEX = (ASSETS / "shaders/core/tech_furnace_glow.vsh").read_text()
 PARTICLES = (JAVA / "registry/ModParticles.java").read_text()
 PROVIDER = (JAVA / "client/TechFlameParticleProvider.java").read_text()
 CLIENT = (JAVA / "client/ClientEvents.java").read_text()
@@ -86,7 +87,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.51" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.52" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -141,28 +142,31 @@ assert len(corner_profiles) == 16
 
 # Shade is a scalar shared by the two shapes and alpha only describes coverage.
 # Keep the corners in their original pass and submit the channels to the ordinary alpha pass.
-assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
+assert "mix(minimumBrightness, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
 assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
+assert "Math.round(0.80F * 255 + 0.20F * shade)" in IRIS_GLOW
+assert "minimumBrightness = mix(0.48, 0.80, lit)" in GLOW_VERTEX
 assert "ARGB.color(alpha, gray, gray, gray)" in IRIS_GLOW
 assert "IrisPipelines.copyPipeline(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, CHANNEL_PIPELINE)" in IRIS_GLOW
 assert ".withDepthWrite(false)" in IRIS_GLOW
 blend = (JAVA / "client/IrisChannelBlend.java").read_text()
 assert "pipeline == IrisGlowAtlas.CHANNEL_PIPELINE && IrisGlowAtlas.shadersActive()" in blend
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA" in blend
-assert "corners ? cornerRenderType : channelRenderType" in IRIS_GLOW
 for corners in ("true", "false"):
-    assert f"IrisGlowAtlas.renderType({corners})" in RENDERER
+    assert f"IrisGlowAtlas.renderType({corners}, state.lit)" in RENDERER
     assert f"frame, color, {corners}" in RENDERER
 for shades in panel_shades:
-    shades = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
-    assert max(shades) == 255 and max(shades) - min(shades) >= 30
+    idle = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
+    lit = [round(0.80 * 255 + 0.20 * shade) for shade in shades]
+    assert all(active >= resting for active, resting in zip(lit, idle))
+    assert max(lit) == max(idle) == 255 and max(lit) - min(lit) >= 12
 
 assert "FRAME_PAIRS = new RenderType[EnergyFlowPhase.FRAMES]" in RENDERER
 assert "collector.order(" not in RENDERER and RENDERER.count("submitCustomGeometry") == 4
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER
 assert "IrisApi.getInstance().isShaderPackInUse()" in IRIS_GLOW
-assert "RenderTypes.entityTranslucentEmissive(LOCATION, false)" in IRIS_GLOW
+assert "RenderTypes.entityTranslucentEmissive(location, false)" in IRIS_GLOW
 assert "MipmapGenerator.generateMipLevels" in IRIS_GLOW
 assert ".withCull(true)" in RENDERER
 assert 'event.registerPipeline(TechFurnaceEnergyRenderer.GLOW_PIPELINE)' in CLIENT
@@ -342,8 +346,8 @@ restored_border.update((y + 2, y) for y in range(11, 28))
 restored_border.update((y - 5, y) for y in range(19, 35))
 restored_border -= previous_silver
 restored_border_hashes = {
-    "east": "67cf4d8b1d2b1772e9c2ac093e6414f00afbcdf9ff1355ba9ba51fdc2d5e47fe",
-    "west": "d596a3cbbb1c79810805742d17cc711b9cf1fe23ebe0c667458558f95896bba5",
+    "east": "14a3197a0a9ed8b8efcb7971339d70943fc0495583a40b3ac399be095b80caa7",
+    "west": "8af51443566dfcb39af6d30b293855f366d21453b7ea625254af3fc8fe0bd87e",
 }
 upright_pixels = {}
 preserved_vertical_pixels = bytearray()
@@ -367,7 +371,7 @@ for face, expected in protected_face_hashes.items():
         for y in upright_rows:
             for black, graphite, inner, glow in ((4, 5, 6, 7), (59, 58, 57, 56)):
                 assert all(base_pixels[y * 64 + x] == (0, 0, 0, 255) for x in (black, inner))
-                assert 20 <= min(base_pixels[y * 64 + graphite][:3]) <= max(base_pixels[y * 64 + graphite][:3]) <= 85
+                assert 16 <= min(base_pixels[y * 64 + graphite][:3]) <= max(base_pixels[y * 64 + graphite][:3]) <= 58
                 assert all(mask_pixels[y * 64 + x][3] == 0 for x in (black, graphite, inner))
                 assert mask_pixels[y * 64 + glow][3] == 255
     protected = bytearray()
@@ -389,7 +393,7 @@ for face, expected in protected_face_hashes.items():
             protected.extend(b"\0" * 4)
             continue
         dark_panel = (rgba[3] == 255 and mask[3] == 0
-                      and 20 <= min(rgb) <= max(rgb) <= 85 and max(rgb) - min(rgb) <= 8)
+                      and 16 <= min(rgb) <= max(rgb) <= 58 and max(rgb) - min(rgb) <= 8)
         if dark_panel:
             protected.extend(b"\0" * 4)
             plate_tones.add(rgb)
@@ -397,7 +401,7 @@ for face, expected in protected_face_hashes.items():
             protected.extend(rgba)
     assert hashlib.sha256(protected).hexdigest() == expected, ("protected face pixels", face)
     assert len(plate_tones) >= 20, ("flat dark plate", face)
-assert hashlib.sha256(preserved_vertical_pixels).hexdigest() == "25c576e887167dc4f8519c2286b5528b07a0e4d373e9eddf8cee6ecb3415c88e"
+assert hashlib.sha256(preserved_vertical_pixels).hexdigest() == "89a81b34b7913ab906537505a8929cf471f5eaf86190c5ffa0d3c39e12798eb8"
 assert all(upright_pixels["east", x, y] == upright_pixels["west", x, y] for x, y in upright_silver)
 assert all(upright_pixels[face, x, y] == upright_pixels[face, 63 - x, y]
            for face in ("north", "south") for x, y in upright_silver)
