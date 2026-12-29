@@ -85,7 +85,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.47" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.48" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -168,11 +168,11 @@ corner_size = dimensions["CORNER_SIZE"]
 assert casing_inset == 0.75
 assert casing_inset - corner_inset == 0.34375
 assert abs(corner_size - 0.9 * 3.9375) < 1e-9
-light_size = 5 * 0.4921875
+light_size = float(re.search(r"CORNER_LIGHT_SIZE = ([\d.]+)F;", RENDERER).group(1))
 light_depth = 0.203125
-assert (corner_size - light_size) / 2 > 0.5
+assert abs((light_size / corner_size) ** 2 - 0.15) < 1e-7
+assert (corner_size - light_size) / 2 > 1.0
 assert corner_inset + light_depth < casing_inset
-assert f"CORNER_LIGHT_SIZE = {light_size}F;" in RENDERER
 assert f"CORNER_LIGHT_DEPTH = {light_depth}F;" in RENDERER
 
 # Preserve the light openings and check the mirrored metal geometry.
@@ -302,11 +302,17 @@ assert "!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return" in RE
 assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
 
-# Record the 1.0.40 pixels outside the dark plates. The selected silver
-# uprights and diagonal bevels now replace part of those original plates.
-side_silver = {(x, y) for y in range(14, 50) for x in (*range(1, 6), *range(58, 63))}
-side_silver.update((y + 2, y) for y in range(11, 28))
-side_silver.update((y - 5, y) for y in range(19, 35))
+# Keep four-pixel silver uprights. The surrounding graphite and the sides
+# of the diagonal use the exact material from 1.0.46 again.
+side_silver = {(x, y) for y in range(15, 49) for x in (*range(1, 5), *range(59, 63))}
+restored_border = {(x, y) for y in range(14, 50) for x in (*range(1, 6), *range(58, 63))}
+restored_border.update((y + 2, y) for y in range(11, 28))
+restored_border.update((y - 5, y) for y in range(19, 35))
+restored_border -= side_silver
+restored_border_hashes = {
+    "east": "67cf4d8b1d2b1772e9c2ac093e6414f00afbcdf9ff1355ba9ba51fdc2d5e47fe",
+    "west": "d596a3cbbb1c79810805742d17cc711b9cf1fe23ebe0c667458558f95896bba5",
+}
 side_pixels = {}
 protected_face_hashes = {
     "north": "870e8082894fb49d5c07210b8cca7613571de7c317e4c5d99d49f061b18b8e64",
@@ -320,6 +326,10 @@ for face, expected in protected_face_hashes.items():
     base_size, base_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}.png")
     mask_size, mask_pixels = rgba_png(ASSETS / f"textures/block/tech_base_flat_{face}_emissive.png")
     assert base_size == mask_size == (64, 64)
+    if face in restored_border_hashes:
+        indices = [y * 64 + (x if face == "east" else 63 - x) for x, y in sorted(restored_border)]
+        dark_pixels = bytes(channel for i in indices for channel in base_pixels[i])
+        assert hashlib.sha256(dark_pixels).hexdigest() == restored_border_hashes[face], face
     protected = bytearray()
     plate_tones = set()
     for i, (rgba, mask) in enumerate(zip(base_pixels, mask_pixels)):

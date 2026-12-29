@@ -51,7 +51,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
     // Three emissive caps per corner, with the same recess and opening as the baked model.
     private static final float[][][] CORNER_VERTICES = new float[24][4][3];
     private static final Direction[] CORNER_NORMALS = new Direction[CORNER_VERTICES.length];
-    private static final float CORNER_LIGHT_SIZE = 2.4609375F;
+    private static final float CORNER_LIGHT_SIZE = 1.3724885F;
     private static final float CORNER_LIGHT_DEPTH = 0.203125F;
     private static final float CORNER_FACE_RATIO = TechFurnaceBlock.CORNER_SIZE / CORNER_LIGHT_SIZE;
     private static final Identifier GLOW_SHADER = id("core/tech_furnace_glow");
