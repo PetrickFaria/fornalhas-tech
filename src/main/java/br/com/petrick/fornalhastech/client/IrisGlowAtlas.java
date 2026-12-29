@@ -49,15 +49,10 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int SIZE = 64;
     private static final int PADDING = 8;
     private static final int STRIDE = SIZE + 2 * PADDING;
-    private static final int PANELS = 5;
-    static final int CORNER = PANELS;
-    private static final int CORNER_PIXELS = 16;
+    static final int CORNER = EnergyFlowPhase.PANEL_COUNT;
+    private static final int CORNER_PIXELS = EnergyFlowPhase.CORNER_PIXELS;
     private static final int CORNER_START = (SIZE - CORNER_PIXELS) / 2;
-    // The same unbroken strip of the front channel used by the GLSL pass.
-    private static final int CORNER_SOURCE_X = 8;
-    private static final int CORNER_FIRST_ROW = 7;
-    private static final int CORNER_LAST_ROW = 27;
-    private static final int FACES = PANELS + 1;
+    private static final int FACES = EnergyFlowPhase.SHEET_TILES;
     private static final int STEPS = 8;
     private static final int FRAMES = EnergyFlowPhase.FRAMES * STEPS;
     private static final int COLUMNS = 16;
@@ -152,9 +147,9 @@ final class IrisGlowAtlas extends ReloadableTexture {
     }
 
     private static int[] readSheet(NativeImage image) {
-        int[] sheet = new int[SIZE * SIZE * PANELS];
-        for (int y = 0; y < SIZE * PANELS; y++) {
-            int sourceY = (2 * y + 1) * image.getHeight() / (2 * SIZE * PANELS);
+        int[] sheet = new int[SIZE * SIZE * FACES];
+        for (int y = 0; y < SIZE * FACES; y++) {
+            int sourceY = (2 * y + 1) * image.getHeight() / (2 * SIZE * FACES);
             for (int x = 0; x < SIZE; x++) {
                 int sourceX = (2 * x + 1) * image.getWidth() / (2 * SIZE);
                 sheet[y * SIZE + x] = image.getPixel(sourceX, sourceY);
@@ -168,20 +163,16 @@ final class IrisGlowAtlas extends ReloadableTexture {
         int tileY = (frame / COLUMNS * FACES + face) * STRIDE + PADDING;
         boolean corner = face == CORNER;
         for (int y = -PADDING; y < SIZE + PADDING; y++) {
-            float cornerRow = (y + 0.5F - CORNER_START) / CORNER_PIXELS;
-            float cornerShade = corner
-                    ? cornerShade(current, next, blend, cornerRow)
-                    : 0;
+            int sampleY = tileSampleCoordinate(y, corner);
             for (int x = -PADDING; x < SIZE + PADDING; x++) {
-                int sample = corner ? CORNER_FIRST_ROW * SIZE + CORNER_SOURCE_X
-                        : (face * SIZE + Math.clamp(y, 0, SIZE - 1)) * SIZE + Math.clamp(x, 0, SIZE - 1);
+                int sample = (face * SIZE + sampleY) * SIZE + tileSampleCoordinate(x, corner);
                 int from = current[sample];
                 int to = next[sample];
-                float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
+                float shade = ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
                 // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
                 int gray = Math.round(0.48F * 255 + 0.52F * shade);
                 float activeShade = 0.82F * 255 + 0.18F * shade;
-                float brightWeight = corner ? 1F : EnergyFlowContrast.brightWeight(shade / 255F);
+                float brightWeight = EnergyFlowContrast.brightWeight(shade / 255F);
                 activeShade *= EnergyFlowContrast.shaderpackGain(brightWeight);
                 int activeGray = Math.round(activeShade);
                 boolean inside = corner
@@ -195,7 +186,7 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 }
                 atlas.setPixel(tileX + x, tileY + y, ARGB.color(alpha, gray, gray, gray));
                 atlas.setPixel(STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, activeGray, activeGray, activeGray));
-                if (!corner && alpha != 0 && brightWeight < 1F) {
+                if (alpha != 0 && brightWeight < 1F) {
                     // The eyes program raises RGB to 1.5 before tone mapping.
                     int darkGray = Math.round(255F * (float) Math.pow(1F - brightWeight, 2.0 / 3.0));
                     atlas.setPixel(2 * STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, darkGray, darkGray, darkGray));
@@ -208,14 +199,9 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return coordinate >= CORNER_START && coordinate < CORNER_START + CORNER_PIXELS;
     }
 
-    private static float cornerShade(int[] current, int[] next, float blend, float position) {
-        float row = CORNER_FIRST_ROW + Math.clamp(position, 0F, 1F) * (CORNER_LAST_ROW - CORNER_FIRST_ROW);
-        int first = (int) row;
-        int index = first * SIZE + CORNER_SOURCE_X;
-        int neighbor = Math.min(first + 1, CORNER_LAST_ROW) * SIZE + CORNER_SOURCE_X;
-        float a = ARGB.red(current[index]) + (ARGB.red(next[index]) - ARGB.red(current[index])) * blend;
-        float b = ARGB.red(current[neighbor]) + (ARGB.red(next[neighbor]) - ARGB.red(current[neighbor])) * blend;
-        return a + (b - a) * (row - first);
+    private static int tileSampleCoordinate(int coordinate, boolean corner) {
+        return corner ? Math.clamp(coordinate, CORNER_START, CORNER_START + CORNER_PIXELS - 1)
+                : Math.clamp(coordinate, 0, SIZE - 1);
     }
 
     @Override

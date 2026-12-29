@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /** Interpolates two animation textures on one surface at the original recessed depth.
- * Each sheet contains N,S,W,E,U in five 64px rows. The metal stays in the baked model.
+ * The sheets contain north, south, west, east, top and corner animation tiles.
  */
 public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<TechFurnaceEntity, TechFurnaceEnergyRenderer.RenderState> {
     private static final float D = 0.372F / 16.0F;
@@ -69,6 +69,9 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
             .withSampler("CurrentFrame")
             .withSampler("NextFrame")
+            .withShaderDefine("FLOW_PANELS", EnergyFlowPhase.PANEL_COUNT)
+            .withShaderDefine("FLOW_TILES", EnergyFlowPhase.SHEET_TILES)
+            .withShaderDefine("FLOW_CORNER_PIXELS", EnergyFlowPhase.CORNER_PIXELS)
             .withCull(true)
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
@@ -329,7 +332,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             for (int vertex = 0; vertex < 4; vertex++) {
                 float[] p = VERTICES[face][vertex];
                 out.addVertex(pose, casing(p[0]), casing(p[1]), casing(p[2])).setColor(r, g, b, blend)
-                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / VERTICES.length);
+                    .setUv(UV[vertex][0], (face + UV[vertex][1]) / EnergyFlowPhase.SHEET_TILES);
             }
         }
         for (float[][] face : CORNER_VERTICES) {
@@ -351,7 +354,6 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         for (int face = 0; face < VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color, shading);
         }
-        if (shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;
         for (int face = 0; face < CORNER_VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
                     frame, IrisGlowAtlas.CORNER, color, shading);

@@ -2,10 +2,12 @@
 """Validates inset furnace geometry, neutral accents, and retained visual effects."""
 import hashlib
 import json
+import math
 import re
 import struct
 import zlib
 from collections import defaultdict
+from cmath import phase as angle
 from colorsys import rgb_to_hsv
 from itertools import combinations, product
 from pathlib import Path
@@ -87,63 +89,73 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.56" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.57" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
-# Sixteen steps, retaining the seven prior images exactly and distributing
-# nine interpolants in the highest-difference intervals without changing cycle time.
+# The five original panel silhouettes and the recessed 16-pixel square
+# stay identical in every sheet. Only the moving grayscale bands vary.
 assert "public static final int FRAMES = 16;" in PHASE
 expected_order = [0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15]
 assert "FRAME_ORDER = {" + ", ".join(map(str, expected_order)) + "}" in PHASE
 assert "IDLE_CYCLE_TICKS = 60.0" in PHASE and "ACTIVE_CYCLE_TICKS = 20.0" in PHASE
 assert "phase - phaseFrame" in RENDERER
-old_hashes = {
-    0: "a3dc7789660a702b0e7ca808a228585f20c76e7b2ed907d91ae2c7b6bdc08c20",
-    1: "dbf2f574ec3149447be15f6537401108a6b962b68458534bb615e92ad82f80ce",
-    2: "71ab9980e5297dd0a09ec6aa14955984cfc5981497edb87020a1318d1c706cbc",
-    3: "617f90583b46ecca4bad5eaf42f13504b2ddeae2a573c3492261d54f7a74fc25",
-    4: "ce9ef97be5292342f8a1e8491b6f16c787ecc968dae6cd8d03e2b218573853b5",
-    5: "3f9cd3c41f6e4ef00b69eb3a230b2e4452ef7f342b7f0627589511b9d0e59d1d",
-    6: "7749bcc1fb68174d5aea9840011478d36fd1106c3c5b2a5d41564bc389245f19",
-}
-new_hashes = {
-    7: "19a871b8ca6da4ce216001f56f547099e394efdb8bc1606ac12556940077d259",
-    8: "1c79feb0e9181b665135165133a194e84e45f37741468bb1e2bfd051593e5434",
-    9: "b3d691245c6058d327c6ecaee6e6fb303f934f05a8f93c90a965cc284a4ce92e",
-    10: "3115ba05e7dd00e308b39201f4d47369c4cae5d5c072b31de862572b27615cea",
-    11: "23ee437c91ca2f282f2a51f7b4fdef9a78a68830a087f33be0e9bbf852716c6b",
-    12: "eb5f68274ac49867dbcfb823c0c759249fbcfc4f8dfdd6bc7e57faa5e52d7ab0",
-    13: "2b1feb15e2d260e2bbc4489e0f8ea2c2f50caf905a6ecfa392e0cc8e0beded2c",
-    14: "f6dcd0a1ef04064848019c137066ffea1b78aba05c0edf76884d6dbe46b2a2fe",
-    15: "109c77de63888026f7629052115e2d6bf26f134af6e4d37b1aa0625482e7f77c",
-}
-flow_mask = None
-corner_profiles = set()
-panel_shades = [set() for _ in range(5)]
+panel_mask_sha = "eaaca9e064ce25a2c5ff348a41a2cd87bf68b0b30644bbb53a0d9f4bee851044"
+corner_mask = bytes(255 if 24 <= x < 40 and 24 <= y < 40 else 0 for y in range(64) for x in range(64))
 flow_frames = {}
-for i, expected in {**old_hashes, **new_hashes}.items():
+for i in expected_order:
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
-    assert sha(image) == expected, (i, sha(image))
-    assert png_info(image) == (64, 320, 8, 6), (i, png_info(image))
+    assert png_info(image) == (64, 384, 8, 6), (i, png_info(image))
     _, frame = rgba_png(image)
-    mask = bytes(pixel[3] for pixel in frame)
+    flow_mask = bytes(pixel[3] for pixel in frame)
+    assert hashlib.sha256(flow_mask[:5 * 4096]).hexdigest() == panel_mask_sha
+    assert flow_mask[5 * 4096:] == corner_mask
+    assert all(r == g == b for r, g, b, _ in frame)
     flow_frames[i] = tuple(pixel[0] for pixel in frame)
-    assert flow_mask is None or mask == flow_mask, ("mask changes during animation", i)
-    flow_mask = mask
-    strip = [frame[y * 64 + 8] for y in range(7, 28)]
-    assert all(pixel[3] == 255 for pixel in strip)
-    profile = tuple(pixel[0] for pixel in strip)
-    assert len(set(profile)) > 1, ("corner has no spatial flow", i)
-    corner_profiles.add(profile)
-    for face, shades in enumerate(panel_shades):
-        start = face * 64 * 64
-        shades.update(pixel[0] for pixel in frame[start:start + 64 * 64] if pixel[3] == 255)
     meta = json.loads((ASSETS / f"textures/block/energy_flow_{i}.png.mcmeta").read_text())
     assert meta == {"texture": {"blur": False, "clamp": True}}
-assert len(corner_profiles) == 16
 
-# Preserve the previous peak, idle shading and corner shading. Only the
-# working channels use the new luminance curve.
+def shade_trace(face, x, y):
+    index = (face * 64 + y) * 64 + x
+    assert flow_mask[index] == 255, (face, x, y)
+    return [flow_frames[step][index] for step in expected_order]
+
+def dark_phase(face, x, y):
+    trace = shade_trace(face, x, y)
+    direction = sum((255 - v) * complex(math.cos(math.tau * i / 16), math.sin(math.tau * i / 16))
+                    for i, v in enumerate(trace))
+    return (angle(direction) / math.tau) % 1
+
+def increasing(values):
+    return all(a < b for a, b in zip(values, values[1:]))
+
+# Track the dark band across real mask pixels, using the circular mean so
+# a pulse crossing the first frame still has the correct direction.
+center_to_edge = [31, 23, 15, 8]
+assert increasing([dark_phase(0, x, 31) for x in center_to_edge])
+assert increasing([dark_phase(1, x, 31) for x in reversed(center_to_edge)])
+for face in (0, 1):
+    for x in center_to_edge:
+        assert shade_trace(face, x, 31) == shade_trace(face, 63 - x, 31)
+west_route = [(54, 31), (39, 25), (30, 31), (19, 31), (9, 31)]
+assert increasing([dark_phase(2, x, y) for x, y in west_route])
+for x, y in west_route:
+    assert shade_trace(2, x, y) == shade_trace(3, 63 - x, y)
+assert increasing([dark_phase(2, 54, y) for y in (14, 31, 49)])
+
+top_route = [31, 19, 9]
+outward = []
+for x in top_route:
+    trace = shade_trace(4, x, 31)
+    outward.append(min(range(9), key=lambda i: trace[i]))
+    assert trace == [trace[(-i) % 16] for i in range(16)]
+    assert trace == shade_trace(4, 63 - x, 31)
+assert increasing(outward)
+
+assert increasing([dark_phase(5, x, 31) for x in (31, 29, 26, 24)])
+for x in (31, 29, 26, 24):
+    assert shade_trace(5, x, 31) == shade_trace(5, 63 - x, 31) == shade_trace(5, 31, x)
+
+# Panels and corner caps use the approved luminance curve.
 contrast_source = (JAVA / "client/EnergyFlowContrast.java").read_text()
 dark_shade, bright_shade = (float(re.search(rf"{name} = (\d+)F / 255F", contrast_source).group(1))
                             for name in ("DARK_SHADE", "BRIGHT_SHADE"))
@@ -152,11 +164,11 @@ assert "float approved = mix(0.48, 1.0, shade);" in GLOW_FRAGMENT
 assert "float approved = mix(0.82, 1.0, shade);" in GLOW_FRAGMENT
 assert "if (flow.y < flow.z) rgb = attenuateSrgb(rgb, flow.y / flow.z);" in GLOW_FRAGMENT
 assert "float weight = smoothstep(FLOW_DARK_SHADE, FLOW_BRIGHT_SHADE, shade);" in GLOW_FRAGMENT
-assert "flowSample(vec2(8.5, first + 0.5) / size, false)" in GLOW_FRAGMENT
+assert "FLOW_CORNER_PIXELS" in GLOW_FRAGMENT and "FLOW_CORNER_PIXELS" in RENDERER
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
 assert "float activeShade = 0.82F * 255 + 0.18F * shade;" in IRIS_GLOW
-assert "float brightWeight = corner ? 1F : EnergyFlowContrast.brightWeight(shade / 255F);" in IRIS_GLOW
-assert "shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;" in RENDERER
+assert "float brightWeight = EnergyFlowContrast.brightWeight(shade / 255F);" in IRIS_GLOW
+assert "shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;" not in RENDERER
 assert "glow = Color;" in GLOW_VERTEX and "Sampler2" not in GLOW_VERTEX
 assert "IDLE_GLOW_INTENSITY = 0.8F" in RENDERER
 assert "lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY)" in RENDERER
@@ -189,19 +201,17 @@ def relative_luminance(rgb):
     linear = ((v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for v in rgb)
     return sum(v * weight for v, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
 
-order = [0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15]
+order = expected_order
 palette = [(255, 40, 40), (255, 255, 255), (255, 221, 0),
            (41, 255, 50), (0, 229, 255), (224, 140, 72)]
-for face, shades in enumerate(panel_shades):
-    idle_levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
-    assert max(idle_levels) == 255 and max(idle_levels) - min(idle_levels) >= 30
+for face in range(6):
     positions = [i for i in range(face * 4096, (face + 1) * 4096) if flow_mask[i] == 255]
     for current, next_frame in zip(order, order[1:] + order[:1]):
         pair = [(flow_frames[current][i], flow_frames[next_frame][i]) for i in positions]
         for phase in range(8):
             samples = [(a * (8 - phase) + b * phase) / 8 for a, b in pair]
             dark, bright = min(samples), max(samples)
-            assert dark <= dark_shade < bright_shade <= bright
+            assert dark <= dark_shade < bright_shade <= bright, (face, current, phase, dark, bright)
             for color in palette:
                 rgb = [c / 255 for c in color]
                 peak = relative_luminance([c * (0.82 + 0.18 * bright / 255) for c in rgb])

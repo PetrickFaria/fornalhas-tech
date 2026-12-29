@@ -1,8 +1,7 @@
 package br.com.petrick.fornalhastech.client;
 
 final class EnergyFlowContrast {
-    // The moving shadows in the sheets reach values below 182. Every panel
-    // reaches the dark plateau even when two adjacent frames are blended.
+    // The moving bands use the same luminance curve on the panels and corners.
     static final float DARK_SHADE = 182F / 255F;
     static final float BRIGHT_SHADE = 235F / 255F;
     static final float DARK_LUMINANCE = 0.49F;
