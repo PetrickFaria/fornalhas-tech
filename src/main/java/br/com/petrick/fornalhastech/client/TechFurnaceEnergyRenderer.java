@@ -73,7 +73,12 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT);
-        if (lit) pipeline.withShaderDefine("ACTIVE_GLOW");
+        if (lit) {
+            pipeline.withShaderDefine("ACTIVE_GLOW")
+                    .withShaderDefine("FLOW_DARK_SHADE", EnergyFlowContrast.DARK_SHADE)
+                    .withShaderDefine("FLOW_BRIGHT_SHADE", EnergyFlowContrast.BRIGHT_SHADE)
+                    .withShaderDefine("FLOW_DARK_LUMINANCE", EnergyFlowContrast.DARK_LUMINANCE);
+        }
         return pipeline.build();
     }
 
@@ -189,6 +194,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         int framePair;
         float blend;
         int color;
+        int colorIndex;
         boolean lit;
     }
 
@@ -218,6 +224,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         renderState.framePair = phaseFrame;
         renderState.blend = (float) (phase - phaseFrame);
         renderState.color = lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY);
+        renderState.colorIndex = colorIndex;
         renderState.lit = lit;
     }
 
@@ -249,14 +256,23 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
                 Vec3 eye = eyeOffset.yRot((float) Math.toRadians(-rotation)).add(.5, .5, .5);
                 double distance = eyeOffset.length();
                 int frame = IrisGlowAtlas.frame(state.framePair, blend);
+                IrisGlowAtlas.Shading shading = lit ? IrisGlowAtlas.Shading.ACTIVE : IrisGlowAtlas.Shading.IDLE;
                 collector.submitCustomGeometry(poses, IrisGlowAtlas.renderType(lit),
-                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, lit));
+                        (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, color, shading));
                 if (lit) {
                     // Reinforce the same RGB in the shaderpack's HDR pass before tone mapping.
                     // Both draws test scene depth without writing it and use the same coverage mask.
                     int radiance = ARGB.color(IRIS_ACTIVE_RADIANCE, color);
-                    collector.order(1).submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
-                            (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, radiance, true));
+                    var hdr = collector.order(1);
+                    hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
+                            (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, radiance, shading));
+                    int darkRadiance = EnergyFlowContrast.shaderpackDarkRadiance(state.colorIndex);
+                    if (darkRadiance > 0) {
+                        int darkTint = ARGB.color(darkRadiance, color);
+                        hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance(),
+                                (pose, out) -> drawIrisGlow(pose, out, eye, distance, frame, darkTint,
+                                        IrisGlowAtlas.Shading.DARK_RADIANCE));
+                    }
                 }
             }
         } else {
@@ -326,23 +342,24 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         }
     }
 
-    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color, boolean lit) {
+    private static void drawIrisGlow(PoseStack.Pose pose, VertexConsumer out, Vec3 eye, double distance, int frame, int color, IrisGlowAtlas.Shading shading) {
         // Move along the sight ray rather than along the face normal. This leaves
         // the projected outline intact and bounds the occlusion adjustment to 1/16 block.
         double shift = distance > 0.125 ? Math.min(1.0 / 16.0, distance * distance * 24.0 / (0.05 * 16777216.0)) : 0.0;
         float scale = shift > 0.0 ? (float) (1.0 - shift / distance) : 1.0F;
         Matrix4f depthAdjusted = new Matrix4f().scaling(scale).mul(pose.pose());
         for (int face = 0; face < VERTICES.length; face++) {
-            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color, lit);
+            drawIrisFace(pose, depthAdjusted, out, eye, VERTICES[face], PANEL_NORMALS[face], frame, face, color, shading);
         }
+        if (shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;
         for (int face = 0; face < CORNER_VERTICES.length; face++) {
             drawIrisFace(pose, depthAdjusted, out, eye, CORNER_VERTICES[face], CORNER_NORMALS[face],
-                    frame, IrisGlowAtlas.CORNER, color, lit);
+                    frame, IrisGlowAtlas.CORNER, color, shading);
         }
     }
 
     private static void drawIrisFace(PoseStack.Pose pose, Matrix4f matrix, VertexConsumer out, Vec3 eye,
-            float[][] quad, Direction normal, int frame, int tile, int color, boolean lit) {
+            float[][] quad, Direction normal, int frame, int tile, int color, IrisGlowAtlas.Shading shading) {
         boolean panel = tile != IrisGlowAtlas.CORNER;
         int axis = normal.getAxis().ordinal();
         double cameraDepth = normal.getAxis().choose(eye.x, eye.y, eye.z);
@@ -358,7 +375,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             }
             out.addVertex(matrix, panel ? casing(p[0]) : p[0], panel ? casing(p[1]) : p[1], panel ? casing(p[2]) : p[2])
                     .setColor(color)
-                    .setUv(IrisGlowAtlas.u(frame, u, lit), IrisGlowAtlas.v(frame, tile, v))
+                    .setUv(IrisGlowAtlas.u(frame, u, shading), IrisGlowAtlas.v(frame, tile, v))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(pose, normal.getStepX(), normal.getStepY(), normal.getStepZ());
         }

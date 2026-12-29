@@ -87,7 +87,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.55" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.56" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Sixteen steps, retaining the seven prior images exactly and distributing
@@ -120,12 +120,14 @@ new_hashes = {
 flow_mask = None
 corner_profiles = set()
 panel_shades = [set() for _ in range(5)]
+flow_frames = {}
 for i, expected in {**old_hashes, **new_hashes}.items():
     image = ASSETS / f"textures/block/energy_flow_{i}.png"
     assert sha(image) == expected, (i, sha(image))
     assert png_info(image) == (64, 320, 8, 6), (i, png_info(image))
     _, frame = rgba_png(image)
     mask = bytes(pixel[3] for pixel in frame)
+    flow_frames[i] = tuple(pixel[0] for pixel in frame)
     assert flow_mask is None or mask == flow_mask, ("mask changes during animation", i)
     flow_mask = mask
     strip = [frame[y * 64 + 8] for y in range(7, 28)]
@@ -140,12 +142,21 @@ for i, expected in {**old_hashes, **new_hashes}.items():
     assert meta == {"texture": {"blur": False, "clamp": True}}
 assert len(corner_profiles) == 16
 
-# Both shapes use the same RGB and grayscale animation curve for a given state.
-assert "mix(0.48, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
-assert "mix(0.82, 1.0, shade) * current.a, current.a" in GLOW_FRAGMENT
-assert "glow.rgb * (flow.x / flow.y), flow.y" in GLOW_FRAGMENT
+# Preserve the previous peak, idle shading and corner shading. Only the
+# working channels use the new luminance curve.
+contrast_source = (JAVA / "client/EnergyFlowContrast.java").read_text()
+dark_shade, bright_shade = (float(re.search(rf"{name} = (\d+)F / 255F", contrast_source).group(1))
+                            for name in ("DARK_SHADE", "BRIGHT_SHADE"))
+dark_luminance = float(re.search(r"DARK_LUMINANCE = ([.\d]+)F", contrast_source).group(1))
+assert "float approved = mix(0.48, 1.0, shade);" in GLOW_FRAGMENT
+assert "float approved = mix(0.82, 1.0, shade);" in GLOW_FRAGMENT
+assert "if (flow.y < flow.z) rgb = attenuateSrgb(rgb, flow.y / flow.z);" in GLOW_FRAGMENT
+assert "float weight = smoothstep(FLOW_DARK_SHADE, FLOW_BRIGHT_SHADE, shade);" in GLOW_FRAGMENT
+assert "flowSample(vec2(8.5, first + 0.5) / size, false)" in GLOW_FRAGMENT
 assert "Math.round(0.48F * 255 + 0.52F * shade)" in IRIS_GLOW
-assert "Math.round(0.82F * 255 + 0.18F * shade)" in IRIS_GLOW
+assert "float activeShade = 0.82F * 255 + 0.18F * shade;" in IRIS_GLOW
+assert "float brightWeight = corner ? 1F : EnergyFlowContrast.brightWeight(shade / 255F);" in IRIS_GLOW
+assert "shading == IrisGlowAtlas.Shading.DARK_RADIANCE) return;" in RENDERER
 assert "glow = Color;" in GLOW_VERTEX and "Sampler2" not in GLOW_VERTEX
 assert "IDLE_GLOW_INTENSITY = 0.8F" in RENDERER
 assert "lit ? activeGlowColor(colorIndex) : ARGB.scaleRGB(glowColor(colorIndex), IDLE_GLOW_INTENSITY)" in RENDERER
@@ -174,16 +185,33 @@ assert "IrisGlowAtlas.renderType(lit)" in RENDERER
 assert "frame, face, color" in RENDERER
 assert "frame, IrisGlowAtlas.CORNER, color" in RENDERER
 assert ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)" in RENDERER.split("private static void drawIrisFace", 1)[1]
-for shades in panel_shades:
+def relative_luminance(rgb):
+    linear = ((v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for v in rgb)
+    return sum(v * weight for v, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+order = [0, 7, 8, 1, 9, 5, 10, 2, 11, 3, 12, 13, 4, 14, 6, 15]
+palette = [(255, 40, 40), (255, 255, 255), (255, 221, 0),
+           (41, 255, 50), (0, 229, 255), (224, 140, 72)]
+for face, shades in enumerate(panel_shades):
     idle_levels = [round(0.48 * 255 + 0.52 * shade) for shade in shades]
-    active_levels = [round(0.82 * 255 + 0.18 * shade) for shade in shades]
-    assert max(idle_levels) == max(active_levels) == 255
-    assert max(idle_levels) - min(idle_levels) >= 30
-    assert min(idle_levels) < min(active_levels) < max(active_levels)
+    assert max(idle_levels) == 255 and max(idle_levels) - min(idle_levels) >= 30
+    positions = [i for i in range(face * 4096, (face + 1) * 4096) if flow_mask[i] == 255]
+    for current, next_frame in zip(order, order[1:] + order[:1]):
+        pair = [(flow_frames[current][i], flow_frames[next_frame][i]) for i in positions]
+        for phase in range(8):
+            samples = [(a * (8 - phase) + b * phase) / 8 for a, b in pair]
+            dark, bright = min(samples), max(samples)
+            assert dark <= dark_shade < bright_shade <= bright
+            for color in palette:
+                rgb = [c / 255 for c in color]
+                peak = relative_luminance([c * (0.82 + 0.18 * bright / 255) for c in rgb])
+                trough = relative_luminance([c * (0.82 + 0.18 * dark / 255) for c in rgb]) * dark_luminance
+                assert 0.40 <= trough / peak <= 0.50, (face, current, phase, color)
 
 assert "lit ? ACTIVE_FRAME_PAIRS : IDLE_FRAME_PAIRS" in RENDERER
 assert 'pipeline.withShaderDefine("ACTIVE_GLOW")' in RENDERER
-assert "collector.order(1).submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance()" in RENDERER
+assert "var hdr = collector.order(1);" in RENDERER
+assert "hdr.submitCustomGeometry(poses, IrisGlowAtlas.activeRadiance()" in RENDERER
 assert "IrisPipelines.assignPipeline(ACTIVE_RADIANCE_PIPELINE, ShaderKey.ENTITIES_EYES)" in IRIS_GLOW
 assert "GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO, GL11.GL_ONE" in blend
 assert "if (irisInstalled && IrisGlowAtlas.shadersActive())" in RENDERER

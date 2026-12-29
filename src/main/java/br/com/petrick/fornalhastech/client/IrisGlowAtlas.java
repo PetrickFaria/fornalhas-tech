@@ -61,8 +61,10 @@ final class IrisGlowAtlas extends ReloadableTexture {
     private static final int STEPS = 8;
     private static final int FRAMES = EnergyFlowPhase.FRAMES * STEPS;
     private static final int COLUMNS = 16;
-    private static final int PALETTE_WIDTH = COLUMNS * STRIDE;
-    private static final int WIDTH = 2 * PALETTE_WIDTH;
+    enum Shading { IDLE, ACTIVE, DARK_RADIANCE }
+
+    private static final int STRIP_WIDTH = COLUMNS * STRIDE;
+    private static final int WIDTH = Shading.values().length * STRIP_WIDTH;
     private static final int HEIGHT = FRAMES / COLUMNS * FACES * STRIDE;
     private static final int MIP_LEVELS = 4;
     private static RenderType emissivePass;
@@ -115,8 +117,8 @@ final class IrisGlowAtlas extends ReloadableTexture {
         return (framePair * STEPS + Math.round(blend * STEPS)) % FRAMES;
     }
 
-    static float u(int frame, float u, boolean lit) {
-        int offset = lit ? PALETTE_WIDTH : 0;
+    static float u(int frame, float u, Shading shading) {
+        int offset = shading.ordinal() * STRIP_WIDTH;
         return (offset + frame % COLUMNS * STRIDE + PADDING + u * SIZE) / WIDTH;
     }
 
@@ -178,7 +180,10 @@ final class IrisGlowAtlas extends ReloadableTexture {
                 float shade = corner ? cornerShade : ARGB.red(from) + (ARGB.red(to) - ARGB.red(from)) * blend;
                 // Grayscale scales the selected RGB uniformly. Alpha is coverage only.
                 int gray = Math.round(0.48F * 255 + 0.52F * shade);
-                int activeGray = Math.round(0.82F * 255 + 0.18F * shade);
+                float activeShade = 0.82F * 255 + 0.18F * shade;
+                float brightWeight = corner ? 1F : EnergyFlowContrast.brightWeight(shade / 255F);
+                activeShade *= EnergyFlowContrast.shaderpackGain(brightWeight);
+                int activeGray = Math.round(activeShade);
                 boolean inside = corner
                         ? inCorner(x) && inCorner(y)
                         : x >= 0 && x < SIZE && y >= 0 && y < SIZE;
@@ -189,7 +194,12 @@ final class IrisGlowAtlas extends ReloadableTexture {
                     activeGray = 255;
                 }
                 atlas.setPixel(tileX + x, tileY + y, ARGB.color(alpha, gray, gray, gray));
-                atlas.setPixel(PALETTE_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, activeGray, activeGray, activeGray));
+                atlas.setPixel(STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, activeGray, activeGray, activeGray));
+                if (!corner && alpha != 0 && brightWeight < 1F) {
+                    // The eyes program raises RGB to 1.5 before tone mapping.
+                    int darkGray = Math.round(255F * (float) Math.pow(1F - brightWeight, 2.0 / 3.0));
+                    atlas.setPixel(2 * STRIP_WIDTH + tileX + x, tileY + y, ARGB.color(alpha, darkGray, darkGray, darkGray));
+                }
             }
         }
     }
