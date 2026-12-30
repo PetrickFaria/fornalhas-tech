@@ -83,6 +83,16 @@ def add_energy_grille(frame, center):
     return frame, center
 
 
+def add_darker_backing(frame, center):
+    frame = frame.copy()
+    for y in range(4, 28):
+        for x in range(4, 28):
+            # Cover only the visible gaps. The tinted layer never covers item pixels.
+            if center.getpixel((x, y))[3] == 0:
+                frame.putpixel((x, y), (105, 105, 105, 255))
+    return frame
+
+
 def build_sprites(client_jar):
     with ZipFile(client_jar) as client:
         frame = resize_frame(read_texture(client, "item/item_frame"))
@@ -94,10 +104,13 @@ def build_sprites(client_jar):
 
     item_textures = TEXTURES / "item"
     generator_frame, contents["generator"] = add_energy_grille(frame, contents["generator"])
+    frames = {"generator": generator_frame}
     frame.save(item_textures / "upgrade_frame.png", optimize=True)
-    generator_frame.save(item_textures / "upgrade_generator_frame.png", optimize=True)
     for category, center in contents.items():
-        frame_name = "upgrade_generator_frame" if category == "generator" else "upgrade_frame"
+        if category != "generator":
+            frames[category] = add_darker_backing(frame, center)
+        frame_name = f"upgrade_{category}_frame"
+        frames[category].save(item_textures / f"{frame_name}.png", optimize=True)
         center.save(item_textures / f"upgrade_center_{category}.png", optimize=True)
         for tier, (_, _, _, tint) in TIERS.items():
             identifier = f"upgrade_{category}_{tier}"
@@ -115,23 +128,23 @@ def build_sprites(client_jar):
                 "textures": {"layer0": f"fornalhastech:item/{frame_name}",
                              "layer1": f"fornalhastech:item/upgrade_center_{category}"},
             })
-    return frame, generator_frame, contents
+    return frames, contents
 
 
-def build_sheet(destination, frame, generator_frame, contents):
+def build_sheet(destination, frames, contents):
     sheet = Image.new("RGB", (1120, 153 + 181 * len(contents)), "#172129")
     draw = ImageDraw.Draw(sheet)
     heading = ImageFont.truetype("DejaVuSans-Bold.ttf", 27)
     label = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
     small = ImageFont.truetype("DejaVuSans.ttf", 15)
-    title = "Aprimoradores de Geração Energética" if len(contents) == 1 else "Aprimoradores Tech"
+    title = {1: "Aprimoradores de Geração Energética", 2: "Aprimoradores de Eficiência"}.get(len(contents), "Aprimoradores Tech")
     draw.text((27, 20), title, font=heading, fill="#F0F4F6")
     draw.text((28, 59), "Sprites de 32 × 32 px · Ampliação 4× e tamanho de slot de 16 px",
               font=small, fill="#B9C8D0")
     for column, (material, _, _, _) in enumerate(TIERS.values()):
         draw.text((237 + column * 191, 108), material, font=label, fill="#E0E9EC", anchor="mt")
     for row, (category, center) in enumerate(contents.items()):
-        category_frame = generator_frame if category == "generator" else frame
+        category_frame = frames[category]
         top = 145 + 181 * row
         draw.text((18, top + 68), ROW_LABELS[category], font=small, fill="#E0E9EC")
         for column, (_, _, _, color) in enumerate(TIERS.values()):
@@ -230,13 +243,16 @@ if __name__ == "__main__":
     parser.add_argument("client_jar", type=Path, help="Local Minecraft 1.21.11 client JAR")
     parser.add_argument("--sheet", type=Path, help="Optional PNG showing the 15 items")
     parser.add_argument("--generator-sheet", type=Path, help="Optional PNG showing the five generator items")
+    parser.add_argument("--efficiency-sheet", type=Path, help="Optional PNG showing the ten efficiency items")
     parser.add_argument("--sprites-only", action="store_true", help="Skip recipe, translation and front panel generation")
     args = parser.parse_args()
-    frame, generator_frame, contents = build_sprites(args.client_jar)
+    frames, contents = build_sprites(args.client_jar)
     if args.sheet:
-        build_sheet(args.sheet, frame, generator_frame, contents)
+        build_sheet(args.sheet, frames, contents)
     if args.generator_sheet:
-        build_sheet(args.generator_sheet, frame, generator_frame, {"generator": contents["generator"]})
+        build_sheet(args.generator_sheet, frames, {"generator": contents["generator"]})
+    if args.efficiency_sheet:
+        build_sheet(args.efficiency_sheet, frames, {category: contents[category] for category in ("fuel", "mineral")})
     if not args.sprites_only:
         build_items()
         build_fronts()

@@ -47,6 +47,7 @@ class TechUpgradeTest {
         CompoundTag saved = furnace.saveWithoutMetadata(server.registryAccess());
         saved.putInt("Energy", 120_000);
         saved.putLong("FuelEnergyPotential", 15_995);
+        saved.putInt("GenerationRemainder", 123);
         saved.putLong("FuelUnits", 10_037);
         load(server, furnace, saved);
 
@@ -69,6 +70,7 @@ class TechUpgradeTest {
         assertEquals(3, restored.getItem(1).getCount());
         assertEquals(120_000, restored.energyHandler().getAmountAsLong());
         assertEquals(15_995, stored.getLongOr("FuelEnergyPotential", -1));
+        assertEquals(123, stored.getIntOr("GenerationRemainder", -1));
         assertEquals(10_037, stored.getLongOr("FuelUnits", -1));
     }
 

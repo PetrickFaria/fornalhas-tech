@@ -98,11 +98,13 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         int fill = capacity == 0 ? 0
                 : (int) Math.min(width - 4, (long) (width - 4) * menu.getStoredEnergy() / capacity);
         if (fill > 0) {
-            graphics.fill(x + 2, y + 2, x + 2 + fill, y + 8, 0xFFCB2238);
+            graphics.fill(x + 2, y + 2, x + 2 + fill, y + ENERGY_BAR_HEIGHT - 2, 0xFFCB2238);
             graphics.fill(x + 2, y + 2, x + 2 + fill, y + 4, 0xFFFF525C);
         }
         String percent = menu.getEnergyPercent() + "%";
-        graphics.drawString(font, percent, x + (width - font.width(percent)) / 2, y + 1, 0xFFFFFFFF, true);
+        int textHeight = font.lineHeight + 1; // Includes the one-pixel shadow.
+        int textTop = y + (ENERGY_BAR_HEIGHT - textHeight) / 2;
+        graphics.drawString(font, percent, x + (width - font.width(percent)) / 2, textTop, 0xFFFFFFFF, true);
     }
 
     private void sprite(GuiGraphics graphics, int x, int y, int u, int v, int w, int h) {

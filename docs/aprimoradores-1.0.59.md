@@ -1,16 +1,16 @@
 # Aprimoradores Tech e Energia Redstônica
 
-Fornalhas Tech 1.0.59 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
+Fornalhas Tech 1.0.62 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
 
 ## Níveis
 
-| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador |
-| --- | ---: | ---: | ---: |
-| Ferro | 10% | 10% | 25.000 ER |
-| Ouro | 15% | 15% | 50.000 ER |
-| Esmeralda | 20% | 20% | 75.000 ER |
-| Diamante | 25% | 25% | 100.000 ER |
-| Netherita | 50% | 50% | 150.000 ER |
+| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador | Geração por tick |
+| --- | ---: | ---: | ---: | ---: |
+| Ferro | 10% | 10% | 25.000 ER | 5 ER |
+| Ouro | 15% | 15% | 50.000 ER | 10 ER |
+| Esmeralda | 20% | 20% | 75.000 ER | 15 ER |
+| Diamante | 25% | 25% | 100.000 ER | 20 ER |
+| Netherita | 50% | 50% | 150.000 ER | 30 ER |
 
 Equipe um aprimorador de cada vez no slot **Aprimorador**. A eficiência de combustível desconta o custo de cada unidade de trabalho sem interferir no tempo da receita ou no multiplicador do núcleo. Ela se aplica aos três modos de processamento e usa o tempo de queima informado pelo combustível para o modo em questão.
 
@@ -52,8 +52,8 @@ n n n
 ## Geração, armazenamento e transferência
 
 - **1 ER = 1 FE.** A carga interna e as conexões externas usam as capabilities transacionais de energia do NeoForge.
-- **Conversão por item** = 10 × o tempo de queima do item em ticks para a receita de fundição. A versão anterior contabilizava o combustível em unidades de trabalho de processamento. Como ela não definia uma conversão para FE, a versão 1.0.59 adota **10 ER por tick de queima**. A mesma fórmula vale para combustíveis de outros mods.
-- **Geração máxima de 10 ER/tick** (200 ER/s a 20 TPS). A fornalha suspende o processamento para gerar energia.
+- **Rendimento por item** = 10 × o tempo de queima do combustível em ticks na fundição. A mesma fórmula vale para combustíveis de outros mods.
+- **Geração por tick** = capacidade do aprimorador ÷ 5.000. Com combustível suficiente e sem transferências durante a carga, o gerador enche em 5.000 ticks (250 segundos a 20 TPS). O gerador acumula as frações de ER de capacidades personalizadas. A fornalha suspende o processamento para gerar energia.
 - **Transferência de até 100 ER/tick** (2.000 ER/s a 20 TPS), compartilhados entre carga interna, envio pelas seis faces e extrações externas. O limite do equipamento receptor também é respeitado.
 - **Capacidade configurável** por nível em `fornalhastech-server.toml`, na seção `generatorCapacity`. Se a capacidade baixar, a energia excedente continua disponível para extração e a geração volta quando houver espaço.
 - Ao encher o reservatório, a fornalha guarda o potencial restante do combustível já consumido. O inventário, o progresso e as reservas de energia são persistidos ao salvar o mundo e ao alternar de modo.

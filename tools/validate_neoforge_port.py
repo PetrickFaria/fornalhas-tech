@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.61" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.62" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -532,6 +532,7 @@ pixels = {name: int(value) for name, value in re.findall(r"(\w+) = (\d+)", layou
 assert pixels["INPUT_X"] + 8 + pixels["CHARGE_X"] + 8 == pixels["WIDTH"]
 assert pixels["GENERATOR_ARROW_X"] + 12 == pixels["WIDTH"] // 2
 assert 58 < pixels["GENERATOR_SLOT_Y"] < pixels["FUEL_Y"]
+assert pixels["ENERGY_BAR_HEIGHT"] >= 2 * (2 + 1) + 9 + 1  # Two borders, padding, font and shadow.
 assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_BAR_Y"] + pixels["ENERGY_BAR_HEIGHT"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
@@ -660,12 +661,19 @@ for category, bounds in center_bounds.items():
         assert {y * 32 + x for x, y in opaque} == {
             y * 32 + x for x, y in product(range(4, 28), repeat=2)
         } - grille
+    else:
+        frame_size, backed_frame = rgba_png(item_textures / f"upgrade_{category}_frame.png")
+        assert frame_size == size
+        for y, x in product(range(32), repeat=2):
+            i = y * 32 + x
+            expected = (105, 105, 105, 255) if 4 <= x < 28 and 4 <= y < 28 and center[i][3] == 0 else frame[i]
+            assert backed_frame[i] == expected
+            assert backed_frame[i][3] + center[i][3] == 255
     for tier, tint in tints.items():
         identifier = f"upgrade_{category}_{tier}"
         model = json.loads((ASSETS / f"models/item/{identifier}.json").read_text())
-        frame_name = "upgrade_generator_frame" if category == "generator" else "upgrade_frame"
         assert model == {"parent": "minecraft:item/generated",
-                         "textures": {"layer0": f"fornalhastech:item/{frame_name}",
+                         "textures": {"layer0": f"fornalhastech:item/upgrade_{category}_frame",
                                       "layer1": f"fornalhastech:item/upgrade_center_{category}"}}
         item = json.loads((ASSETS / f"items/{identifier}.json").read_text())["model"]
         assert item["model"] == f"fornalhastech:item/{identifier}"

@@ -20,6 +20,7 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
     private final TechFurnaceEntity furnace;
     private int stored;
     private long potential;
+    private int generationRemainder;
     private long transferTick = Long.MIN_VALUE;
     private int transferred;
 
@@ -39,18 +40,7 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
     }
 
     boolean tick(ServerLevel level) {
-        int free = getCapacityAsInt() - stored;
-        int generated = 0;
-        if (free > 0) {
-            if (potential == 0) {
-                int duration = furnace.consumeFuel(RecipeType.SMELTING);
-                potential = (long) duration * GeneratorConfig.ENERGY_PER_FUEL_TICK;
-            }
-            generated = (int) Math.min(potential, Math.min(free, GeneratorConfig.GENERATION_PER_TICK));
-            potential -= generated;
-            stored += generated;
-            if (generated > 0) furnace.setChanged();
-        }
+        boolean generating = generate();
 
         // Charge the internal item first, then share the remaining budget with
         // adjacent receivers. External requests use this same per-tick budget.
@@ -66,7 +56,41 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
                     furnace.getBlockPos().relative(side), side.getOpposite());
             EnergyHandlerUtil.move(this, target, GeneratorConfig.TRANSFER_PER_TICK, null);
         }
-        return generated > 0;
+        return generating;
+    }
+
+    private boolean generate() {
+        int capacity = getCapacityAsInt();
+        int free = capacity - stored;
+        if (free <= 0 || (potential == 0 && !startFuel())) return false;
+
+        // The remainder keeps fractional ER in units of 1/TICKS_TO_FULL.
+        long progress = (long) capacity + generationRemainder;
+        int budget = Math.min(free, (int) (progress / GeneratorConfig.TICKS_TO_FULL));
+        int remaining = budget;
+        while (remaining > 0) {
+            if (potential == 0 && !startFuel()) break;
+            int converted = (int) Math.min(potential, remaining);
+            potential -= converted;
+            remaining -= converted;
+        }
+
+        // A fuel boundary can use another item in the same tick. If the
+        // slot is empty, only completed work counts toward the rate.
+        int nextRemainder = remaining == 0 ? (int) (progress % GeneratorConfig.TICKS_TO_FULL) : generationRemainder;
+        int generated = budget - remaining;
+        if (generated > 0 || nextRemainder != generationRemainder) {
+            stored += generated;
+            generationRemainder = nextRemainder;
+            furnace.setChanged();
+        }
+        return true;
+    }
+
+    private boolean startFuel() {
+        int duration = furnace.consumeFuel(RecipeType.SMELTING);
+        potential = (long) duration * GeneratorConfig.ENERGY_PER_FUEL_TICK;
+        return potential > 0;
     }
 
     @Override
@@ -99,11 +123,13 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
     void load(ValueInput input) {
         stored = Math.max(0, input.getIntOr("Energy", 0));
         potential = Math.max(0, input.getLongOr("FuelEnergyPotential", 0));
+        generationRemainder = Math.clamp(input.getIntOr("GenerationRemainder", 0), 0, GeneratorConfig.TICKS_TO_FULL - 1);
     }
 
     void save(ValueOutput output) {
         output.putInt("Energy", stored);
         output.putLong("FuelEnergyPotential", potential);
+        output.putInt("GenerationRemainder", generationRemainder);
     }
 
     record State(int stored, long transferTick, int transferred) {}
