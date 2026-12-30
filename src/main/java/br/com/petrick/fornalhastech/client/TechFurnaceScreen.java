@@ -102,7 +102,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             graphics.fill(x + 2, y + 2, x + 2 + fill, y + 4, 0xFFFF525C);
         }
         String percent = menu.getEnergyPercent() + "%";
-        int textHeight = font.lineHeight + 1; // Includes the one-pixel shadow.
+        int textHeight = font.lineHeight - 1; // The digits and percent sign use seven pixels, plus the shadow.
         int textTop = y + (ENERGY_BAR_HEIGHT - textHeight) / 2;
         graphics.drawString(font, percent, x + (width - font.width(percent)) / 2, textTop, 0xFFFFFFFF, true);
     }
