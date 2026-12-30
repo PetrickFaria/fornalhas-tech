@@ -126,7 +126,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
         return switch (color) {
             case 1 -> 0xFFFF2828;
             case 2 -> 0xFFFFFFFF;
-            case 3 -> 0xFFFFDD00;
+            case 3 -> 0xFFFFEC00;
             case 4 -> 0xFF29FF32;
             case 5 -> 0xFF00E5FF;
             case 6 -> 0xFFE08C48;

@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.67" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.68" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -164,7 +164,7 @@ idle, active = [
 ]
 for index, (previous, burning) in enumerate(zip(
         ("FF343E", "F3FCFF", "FFD221", "2DF76A", "24ECFF", "D4864B"),
-        ("FF2828", "FFFFFF", "FFDD00", "29FF32", "00E5FF", "E08C48")), start=1):
+        ("FF2828", "FFFFFF", "FFEC00", "29FF32", "00E5FF", "E08C48")), start=1):
     assert f"case {index} -> 0xFF{previous};" in idle
     assert f"case {index} -> 0xFF{burning};" in active
 for palette, copper in ((idle, "FF6010"), (active, "FF7410")):
