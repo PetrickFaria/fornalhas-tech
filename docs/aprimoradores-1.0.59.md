@@ -1,16 +1,16 @@
 # Aprimoradores Tech e Energia Redstônica
 
-Fornalhas Tech 1.0.62 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
+Fornalhas Tech 1.0.63 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
 
 ## Níveis
 
-| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador | Geração por tick |
-| --- | ---: | ---: | ---: | ---: |
-| Ferro | 10% | 10% | 25.000 ER | 5 ER |
-| Ouro | 15% | 15% | 50.000 ER | 10 ER |
-| Esmeralda | 20% | 20% | 75.000 ER | 15 ER |
-| Diamante | 25% | 25% | 100.000 ER | 20 ER |
-| Netherita | 50% | 50% | 150.000 ER | 30 ER |
+| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador | Geração por tick | Slots por grupo |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ferro | 10% | 10% | 25.000 ER | 25 ER | 2 |
+| Ouro | 15% | 15% | 50.000 ER | 50 ER | 3 |
+| Esmeralda | 20% | 20% | 75.000 ER | 75 ER | 4 |
+| Diamante | 25% | 25% | 100.000 ER | 100 ER | 5 |
+| Netherita | 50% | 50% | 150.000 ER | 150 ER | 6 |
 
 Equipe um aprimorador de cada vez no slot **Aprimorador**. A eficiência de combustível desconta o custo de cada unidade de trabalho sem interferir no tempo da receita ou no multiplicador do núcleo. Ela se aplica aos três modos de processamento e usa o tempo de queima informado pelo combustível para o modo em questão.
 
@@ -25,6 +25,7 @@ Cada combinação de categoria e nível produz um aprimorador. A fabricação oc
 | Eficiência de Combustível | Carvão |
 | Eficiência Mineral | Ferro bruto |
 | Geração Energética | Bloco de redstone |
+| Armazenamento | Baú |
 
 **Ferro** usa quatro pepitas de ferro (`n`) nos cantos, quatro pós de redstone (`R`) nas bordas e o ingrediente da categoria (`C`) no centro.
 
@@ -49,11 +50,17 @@ n n n
 | Diamante | Diamante | Esmeralda |
 | Netherita | Barra de netherita | Diamante |
 
+## Armazenamento de itens
+
+O aprimorador amplia os três grupos, de dois slots de cada tipo no Ferro a seis de cada tipo na Netherita. A fornalha continua processando uma receita por vez, alterna as entradas válidas e deposita o resultado primeiro em pilhas compatíveis. Esvazie os slots que seriam fechados antes de reduzir a capacidade.
+
+Funis acessam as entradas pelo topo, os combustíveis pelas laterais e as saídas pela base. A base também permite retirar baldes dos slots de combustível.
+
 ## Geração, armazenamento e transferência
 
 - **1 ER = 1 FE.** A carga interna e as conexões externas usam as capabilities transacionais de energia do NeoForge.
 - **Rendimento por item** = 10 × o tempo de queima do combustível em ticks na fundição. A mesma fórmula vale para combustíveis de outros mods.
-- **Geração por tick** = capacidade do aprimorador ÷ 5.000. Com combustível suficiente e sem transferências durante a carga, o gerador enche em 5.000 ticks (250 segundos a 20 TPS). O gerador acumula as frações de ER de capacidades personalizadas. A fornalha suspende o processamento para gerar energia.
+- **Geração por tick** = capacidade do aprimorador ÷ 1.000. Com combustível suficiente e sem transferências durante a carga, o gerador enche em 1.000 ticks (50 segundos a 20 TPS). O gerador acumula as frações de ER de capacidades personalizadas. A fornalha suspende o processamento para gerar energia.
 - **Transferência de até 100 ER/tick** (2.000 ER/s a 20 TPS), compartilhados entre carga interna, envio pelas seis faces e extrações externas. O limite do equipamento receptor também é respeitado.
 - **Capacidade configurável** por nível em `fornalhastech-server.toml`, na seção `generatorCapacity`. Se a capacidade baixar, a energia excedente continua disponível para extração e a geração volta quando houver espaço.
 - Ao encher o reservatório, a fornalha guarda o potencial restante do combustível já consumido. O inventário, o progresso e as reservas de energia são persistidos ao salvar o mundo e ao alternar de modo.

@@ -1,11 +1,13 @@
 package br.com.petrick.fornalhastech.menu;
 
 import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
+import br.com.petrick.fornalhastech.blockentity.FurnaceSlots;
 import br.com.petrick.fornalhastech.registry.ModItems;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
 import br.com.petrick.fornalhastech.registry.ModMenus;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -17,18 +19,19 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import static br.com.petrick.fornalhastech.menu.TechFurnaceLayout.*;
+import static br.com.petrick.fornalhastech.blockentity.FurnaceSlots.*;
 import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.CHARGE_SLOT;
 import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.SLOT_COUNT;
 import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.UPGRADE_SLOT;
 
 public class TechFurnaceMenu extends AbstractContainerMenu {
-    public static final int FUEL_MENU_SLOT = 1;
     private final Container furnace;
     private final Level level;
     private final BlockPos pos;
@@ -40,6 +43,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private int syncedTier;
     private int syncedEnergy;
     private int syncedCapacity;
+    private ItemStack upgradeReplacement = ItemStack.EMPTY;
+    private int positionedBankSize;
+    private boolean positionedForGeneration;
 
     public TechFurnaceMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
         this(id, inventory, data.readBlockPos());
@@ -60,18 +66,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         this.level = inventory.player.level();
         this.pos = pos;
 
-        // Centered processing area and three equally spaced special slots.
-        addSlot(new ModeSlot(container, 0, INPUT_X, INPUT_Y, false) {
-            @Override public boolean mayPlace(ItemStack stack) { return isActive() && !isComponent(stack); }
-        });
-        addSlot(createFuelSlot(FUEL_Y));
-        addSlot(new ModeSlot(container, 2, OUTPUT_X, OUTPUT_Y, false) {
-            @Override public boolean mayPlace(ItemStack stack) { return false; }
-            @Override public void onTake(Player player, ItemStack stack) {
-                if (container instanceof TechFurnaceEntity entity) entity.awardPendingExperience(player);
-                super.onTake(player, stack);
-            }
-        });
+        addSlot(createProcessingSlot(INPUT, INPUT_X, INPUT_Y));
+        addSlot(createProcessingSlot(FUEL, INPUT_X, FUEL_Y));
+        addSlot(createProcessingSlot(OUTPUT, OUTPUT_X, OUTPUT_Y));
         addSlot(new Slot(container, 3, SPECIAL_X, SPECIAL_Y) {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return isCore(stack); }
@@ -82,7 +79,12 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         });
         addSlot(new Slot(container, UPGRADE_SLOT, SPECIAL_X + 2 * SPECIAL_STEP, SPECIAL_Y) {
             @Override public int getMaxStackSize() { return 1; }
-            @Override public boolean mayPlace(ItemStack stack) { return TechUpgradeItem.of(stack) != null; }
+            @Override public boolean mayPlace(ItemStack stack) {
+                return TechUpgradeItem.of(stack) != null && FurnaceSlots.fitsUpgrade(furnace, stack);
+            }
+            @Override public boolean mayPickup(Player player) {
+                return FurnaceSlots.fitsUpgrade(furnace, upgradeReplacement);
+            }
         });
         addSlot(new ModeSlot(container, CHARGE_SLOT, CHARGE_X, GENERATOR_SLOT_Y, true) {
             @Override public int getMaxStackSize() { return 1; }
@@ -91,6 +93,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             }
         });
 
+        for (int slot = BASE_COUNT; slot < SLOT_COUNT; slot++) {
+            addSlot(createProcessingSlot(slot, 0, 0));
+        }
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(inventory, col + row * 9 + 9, INVENTORY_X + col * 18, INVENTORY_Y + row * 18));
@@ -100,21 +105,95 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         for (int i = 0; i < 10; i++) addDataSlot(dataSlot(i));
     }
 
-    private Slot createFuelSlot(int y) {
-        return new Slot(furnace, FUEL_MENU_SLOT, INPUT_X, y) {
+    private Slot createProcessingSlot(int index, int x, int y) {
+        int group = FurnaceSlots.group(index);
+        int lane = FurnaceSlots.lane(index);
+        return new Slot(furnace, index, x, y) {
+            @Override public boolean isActive() {
+                return lane < storageSlots() && (group == FUEL || !isGenerating());
+            }
+
+            @Override public boolean mayPickup(Player player) { return isActive(); }
+
             @Override public boolean mayPlace(ItemStack stack) {
-                return isFuel(stack);
+                if (!isActive()) return false;
+                return switch (group) {
+                    case INPUT -> !isComponent(stack);
+                    case FUEL -> isFuel(stack);
+                    default -> false;
+                };
+            }
+
+            @Override public void onTake(Player player, ItemStack stack) {
+                if (group == OUTPUT && furnace instanceof TechFurnaceEntity entity) entity.awardPendingExperience(player);
+                super.onTake(player, stack);
             }
         };
     }
 
-    /** Move the client slot without adding another inventory entry or changing its network index. */
-    public void updateFuelSlotPosition() {
-        int y = isGenerating() ? GENERATOR_SLOT_Y : FUEL_Y;
-        if (getSlot(FUEL_MENU_SLOT).y != y) {
-            Slot positioned = createFuelSlot(y);
-            positioned.index = FUEL_MENU_SLOT;
-            slots.set(FUEL_MENU_SLOT, positioned);
+    public int storageSlots() { return FurnaceSlots.bankSize(furnace.getItem(UPGRADE_SLOT)); }
+
+    public boolean hasItemsInExpandedSlots() { return !FurnaceSlots.fitsUpgrade(furnace, ItemStack.EMPTY); }
+
+    /** Change client positions while keeping every inventory and packet index stable. */
+    public boolean updateProcessingSlotPositions() {
+        int size = storageSlots();
+        boolean generating = isGenerating();
+        if (positionedBankSize == size && positionedForGeneration == generating) return false;
+        positionedBankSize = size;
+        positionedForGeneration = generating;
+        for (int index = 0; index < SLOT_COUNT; index++) {
+            int group = FurnaceSlots.group(index);
+            if (group < 0) continue;
+            int lane = FurnaceSlots.lane(index);
+            int x = group == OUTPUT ? OUTPUT_X : INPUT_X;
+            int y = switch (group) {
+                case INPUT -> INPUT_Y;
+                case FUEL -> generating ? GENERATOR_SLOT_Y : FUEL_Y;
+                default -> OUTPUT_Y;
+            };
+            if (size > 1) {
+                x = bankSlotX(group, lane, size);
+                y = bankSlotY(lane);
+            }
+            Slot current = getSlot(index);
+            if (current.x != x || current.y != y) {
+                Slot positioned = createProcessingSlot(index, x, y);
+                positioned.index = index;
+                slots.set(index, positioned);
+            }
+        }
+        return true;
+    }
+
+    @Override public void clicked(int slot, int button, ClickType type, Player player) {
+        if (slot != UPGRADE_SLOT) {
+            super.clicked(slot, button, type, player);
+            return;
+        }
+
+        ItemStack replacement = switch (type) {
+            case PICKUP -> getCarried();
+            case SWAP -> button >= 0 && (button < 9 || button == 40)
+                    ? player.getInventory().getItem(button) : ItemStack.EMPTY;
+            default -> ItemStack.EMPTY;
+        };
+        if (!replacement.isEmpty() && TechUpgradeItem.of(replacement) == null) {
+            super.clicked(slot, button, type, player);
+            return;
+        }
+        if ((type == ClickType.PICKUP || type == ClickType.SWAP || type == ClickType.QUICK_MOVE
+                || type == ClickType.THROW) && !FurnaceSlots.fitsUpgrade(furnace, replacement)) {
+            if (!level.isClientSide()) {
+                player.displayClientMessage(Component.translatable("container.fornalhastech.storage.empty_slots"), true);
+            }
+            return;
+        }
+        upgradeReplacement = replacement;
+        try {
+            super.clicked(slot, button, type, player);
+        } finally {
+            upgradeReplacement = ItemStack.EMPTY;
         }
     }
 
@@ -261,18 +340,31 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             if (!moveItemStackTo(stack, UPGRADE_SLOT, UPGRADE_SLOT + 1, false)) return ItemStack.EMPTY;
         } else if (isGenerating()) {
             if (TechFurnaceEntity.isRechargeable(stack)) moveItemStackTo(stack, CHARGE_SLOT, CHARGE_SLOT + 1, false);
-            if (!stack.isEmpty() && isFuel(stack)) moveItemStackTo(stack, 1, 2, false);
+            if (!stack.isEmpty() && isFuel(stack)) moveToBank(stack, FUEL);
             if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
         } else {
             // Both moves use the actual destination limits, including when Stackpack is loaded.
-            if (isProcessable(stack)) moveItemStackTo(stack, 0, 1, false);
-            if (!stack.isEmpty() && isFuel(stack)) moveItemStackTo(stack, 1, 2, false);
+            if (isProcessable(stack)) moveToBank(stack, INPUT);
+            if (!stack.isEmpty() && isFuel(stack)) moveToBank(stack, FUEL);
             if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
         }
 
         if (stack.isEmpty()) source.set(ItemStack.EMPTY);
         else source.setChanged();
-        if (index == 2) source.onTake(player, original);
+        if (FurnaceSlots.group(index) == OUTPUT) source.onTake(player, original);
         return original;
+    }
+
+    private void moveToBank(ItemStack stack, int group) {
+        // Fill matching slots across the entire bank before claiming empty ones.
+        for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
+            for (int lane = 0; lane < storageSlots() && !stack.isEmpty(); lane++) {
+                int index = FurnaceSlots.index(group, lane);
+                Slot slot = getSlot(index);
+                if (slot.hasItem() == (pass == 0) && slot.mayPlace(stack)) {
+                    moveItemStackTo(stack, index, index + 1, false);
+                }
+            }
+        }
     }
 }

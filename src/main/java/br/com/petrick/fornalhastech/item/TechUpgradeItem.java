@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 
 public final class TechUpgradeItem extends Item {
     public enum Category {
-        FUEL, MINERAL, GENERATOR;
+        FUEL, MINERAL, GENERATOR, STORAGE;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -55,6 +55,10 @@ public final class TechUpgradeItem extends Item {
         return GeneratorConfig.capacity(tier);
     }
 
+    public int storageSlots() {
+        return category == Category.STORAGE ? tier.ordinal() + 2 : 1;
+    }
+
     public static TechUpgradeItem of(ItemStack stack) {
         return stack.getItem() instanceof TechUpgradeItem upgrade ? upgrade : null;
     }
@@ -63,6 +67,10 @@ public final class TechUpgradeItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
             Consumer<Component> lines, TooltipFlag flag) {
         lines.accept(Component.translatable("tooltip.fornalhastech.upgrade." + category.id(),
-                category == Category.GENERATOR ? capacity() : percent()).withStyle(ChatFormatting.GRAY));
+                switch (category) {
+                    case GENERATOR -> capacity();
+                    case STORAGE -> storageSlots();
+                    default -> percent();
+                }).withStyle(ChatFormatting.GRAY));
     }
 }

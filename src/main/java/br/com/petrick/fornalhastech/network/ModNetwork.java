@@ -6,6 +6,6 @@ public final class ModNetwork {
     private ModNetwork() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(SetVisualColorPacket.TYPE, SetVisualColorPacket.CODEC, SetVisualColorPacket::handle);
+        event.registrar("2").playToServer(SetVisualColorPacket.TYPE, SetVisualColorPacket.CODEC, SetVisualColorPacket::handle);
     }
 }

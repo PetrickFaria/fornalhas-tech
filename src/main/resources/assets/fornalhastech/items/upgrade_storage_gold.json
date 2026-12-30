@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "fornalhastech:item/upgrade_storage_gold",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": 16763987
+      },
+      {
+        "type": "minecraft:constant",
+        "value": 16777215
+      }
+    ]
+  }
+}

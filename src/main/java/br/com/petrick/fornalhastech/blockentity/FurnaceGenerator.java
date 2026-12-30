@@ -16,6 +16,7 @@ import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> implements EnergyHandler {
+    private static final int RATE_SCALE = 5_000; // Keep the fraction stored by older saves.
     private static final Direction[] SIDES = Direction.values();
     private final TechFurnaceEntity furnace;
     private int stored;
@@ -64,9 +65,9 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
         int free = capacity - stored;
         if (free <= 0 || (potential == 0 && !startFuel())) return false;
 
-        // The remainder keeps fractional ER in units of 1/TICKS_TO_FULL.
-        long progress = (long) capacity + generationRemainder;
-        int budget = Math.min(free, (int) (progress / GeneratorConfig.TICKS_TO_FULL));
+        // The remainder keeps fractional ER in units of 1/RATE_SCALE.
+        long progress = (long) capacity * (RATE_SCALE / GeneratorConfig.TICKS_TO_FULL) + generationRemainder;
+        int budget = Math.min(free, (int) (progress / RATE_SCALE));
         int remaining = budget;
         while (remaining > 0) {
             if (potential == 0 && !startFuel()) break;
@@ -77,7 +78,7 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
 
         // A fuel boundary can use another item in the same tick. If the
         // slot is empty, only completed work counts toward the rate.
-        int nextRemainder = remaining == 0 ? (int) (progress % GeneratorConfig.TICKS_TO_FULL) : generationRemainder;
+        int nextRemainder = remaining == 0 ? (int) (progress % RATE_SCALE) : generationRemainder;
         int generated = budget - remaining;
         if (generated > 0 || nextRemainder != generationRemainder) {
             stored += generated;
@@ -123,7 +124,7 @@ final class FurnaceGenerator extends SnapshotJournal<FurnaceGenerator.State> imp
     void load(ValueInput input) {
         stored = Math.max(0, input.getIntOr("Energy", 0));
         potential = Math.max(0, input.getLongOr("FuelEnergyPotential", 0));
-        generationRemainder = Math.clamp(input.getIntOr("GenerationRemainder", 0), 0, GeneratorConfig.TICKS_TO_FULL - 1);
+        generationRemainder = Math.clamp(input.getIntOr("GenerationRemainder", 0), 0, RATE_SCALE - 1);
     }
 
     void save(ValueOutput output) {

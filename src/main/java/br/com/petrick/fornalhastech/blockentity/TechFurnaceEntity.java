@@ -13,6 +13,11 @@ import br.com.petrick.fornalhastech.registry.ModItems;
 import com.mojang.serialization.Dynamic;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+import static br.com.petrick.fornalhastech.blockentity.FurnaceSlots.*;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
@@ -47,9 +52,9 @@ import net.minecraft.world.level.block.state.BlockState;
 public class TechFurnaceEntity extends BlockEntity implements Container, MenuProvider {
     private final FurnaceItemHandler itemHandler = new FurnaceItemHandler();
     private final NonNullList<ItemStack> items = itemHandler.inventory();
-    public static final int UPGRADE_SLOT = 5;
-    public static final int CHARGE_SLOT = 6;
-    public static final int SLOT_COUNT = 7;
+    public static final int UPGRADE_SLOT = UPGRADE;
+    public static final int CHARGE_SLOT = CHARGE;
+    public static final int SLOT_COUNT = COUNT;
     private static final int FUEL_SCALE = 100;
     private final FurnaceGenerator generator = new FurnaceGenerator(this);
     private long fuelUnits;
@@ -57,6 +62,8 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     private int burnTotal;
     private int cook;
     private int cookTotal = 200;
+    private int inputLane;
+    private Identifier cookingRecipe;
     private int color;
     private boolean colorCustomized;
     private float pendingExperience;
@@ -77,6 +84,12 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         }
 
         @Override
+        public int extract(int slot, ItemResource resource, int amount, TransactionContext transaction) {
+            if (slot == UPGRADE_SLOT && !FurnaceSlots.fitsUpgrade(TechFurnaceEntity.this, ItemStack.EMPTY)) return 0;
+            return super.extract(slot, resource, amount, transaction);
+        }
+
+        @Override
         protected int getCapacity(int slot, ItemResource resource) {
             return Math.min(getSlotLimit(slot), super.getCapacity(slot, resource));
         }
@@ -91,6 +104,65 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
 
     public ResourceHandler<ItemResource> itemHandler() {
         return itemHandler;
+    }
+
+    private final ResourceHandler<ItemResource> automatedInput = new AutomationBank(INPUT);
+    private final ResourceHandler<ItemResource> automatedFuel = new AutomationBank(FUEL);
+    private final ResourceHandler<ItemResource> automatedOutput = new AutomationBank(OUTPUT);
+
+    public ResourceHandler<ItemResource> itemHandler(Direction side) {
+        if (side == null) return itemHandler;
+        return switch (side) {
+            case UP -> automatedInput;
+            case DOWN -> automatedOutput;
+            default -> automatedFuel;
+        };
+    }
+
+    private final class AutomationBank implements ResourceHandler<ItemResource> {
+        private final int group;
+
+        AutomationBank(int group) {
+            this.group = group;
+        }
+
+        @Override public int size() { return group == OUTPUT ? MAX_BANK_SIZE * 2 : MAX_BANK_SIZE; }
+
+        private int slot(int lane) {
+            return lane < MAX_BANK_SIZE ? FurnaceSlots.index(group, lane) : FurnaceSlots.index(FUEL, lane - MAX_BANK_SIZE);
+        }
+
+        private boolean visible(int lane) {
+            int slot = slot(lane);
+            if (FurnaceSlots.lane(slot) >= storageSlots()) return false;
+            if (lane < MAX_BANK_SIZE) return group == FUEL || !isGenerating();
+            var stack = items.get(slot);
+            return stack.is(Items.BUCKET) || stack.is(Items.WATER_BUCKET);
+        }
+
+        @Override public ItemResource getResource(int lane) {
+            return visible(lane) ? itemHandler.getResource(slot(lane)) : ItemResource.EMPTY;
+        }
+
+        @Override public long getAmountAsLong(int lane) {
+            return visible(lane) ? itemHandler.getAmountAsLong(slot(lane)) : 0;
+        }
+
+        @Override public long getCapacityAsLong(int lane, ItemResource resource) {
+            return visible(lane) ? itemHandler.getCapacityAsLong(slot(lane), resource) : 0;
+        }
+
+        @Override public boolean isValid(int lane, ItemResource resource) {
+            return group != OUTPUT && visible(lane) && itemHandler.isValid(slot(lane), resource);
+        }
+
+        @Override public int insert(int lane, ItemResource resource, int amount, TransactionContext transaction) {
+            return isValid(lane, resource) ? itemHandler.insert(slot(lane), resource, amount, transaction) : 0;
+        }
+
+        @Override public int extract(int lane, ItemResource resource, int amount, TransactionContext transaction) {
+            return group == OUTPUT && visible(lane) ? itemHandler.extract(slot(lane), resource, amount, transaction) : 0;
+        }
     }
 
     // Existing core progression values are retained as cooking-speed multipliers.
@@ -142,16 +214,21 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     private boolean cook(ServerLevel level, RecipeType<? extends AbstractCookingRecipe> type) {
-        var recipe = mineralBonus.isEmpty() ? findRecipe(type) : null;
-        ItemStack result = recipe == null ? ItemStack.EMPTY : assemble(recipe);
+        CookingJob job = findJob(level, type);
         int speed = SPEED[coreTier()];
-        if (result.isEmpty() || !canOutput(result)) {
-            // Preserve the previous burn behavior for blocked recipes.
+        if (job == null) {
+            // Keep the existing burn behavior when there is no usable recipe or output space.
             fuelUnits = Math.max(0, fuelUnits - speed * FUEL_SCALE);
             cook = 0;
+            cookingRecipe = null;
             return false;
         }
 
+        Identifier recipeId = job.recipe().id().identifier();
+        if (inputLane != job.lane() || (cookingRecipe != null && !cookingRecipe.equals(recipeId))) cook = 0;
+        inputLane = job.lane();
+        cookingRecipe = recipeId;
+        AbstractCookingRecipe recipe = job.recipe().value();
         var upgrade = upgrade();
         int cost = fuelCost();
         cookTotal = Math.max(1, recipe.cookingTime());
@@ -167,23 +244,26 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         }
 
         if (cook >= cookTotal) {
-            // The roll and the consumption occur together. Any output that does
-            // not fit is saved as a concrete stack, never as another roll.
+            ItemStack input = items.get(FurnaceSlots.index(INPUT, inputLane));
+            // Save an unplaced bonus as a stack so it never rolls twice.
             boolean duplicate = upgrade != null && upgrade.category() == Category.MINERAL
-                    && mineralBonusEligible(items.getFirst(), result)
-                    && level.getRandom().nextInt(100) < upgrade.percent();
-            smelt(result);
+                    && mineralBonusEligible(input, job.result()) && level.getRandom().nextInt(100) < upgrade.percent();
+            insertOutput(job.result());
+            input.shrink(1);
             if (duplicate) {
-                mineralBonus = result.copy();
+                mineralBonus = job.result().copy();
                 flushMineralBonus();
             }
             cook = 0;
+            cookingRecipe = null;
+            inputLane = (inputLane + 1) % storageSlots();
             pendingExperience += recipe.experience();
+            setChanged();
         } else if (progressed == 0 && cook > 0) {
             cook = Math.max(0, cook - 2);
         }
 
-        if (fuelUnits < cost && hasRecipeWork(type)) startBurning(type);
+        if (fuelUnits < cost && findJob(level, type) != null) startBurning(type);
         return progressed > 0;
     }
 
@@ -193,25 +273,61 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
 
     private void flushMineralBonus() {
         if (mineralBonus.isEmpty()) return;
-        ItemStack output = items.get(2);
-        if (output.isEmpty()) {
-            items.set(2, mineralBonus);
-            mineralBonus = ItemStack.EMPTY;
+        int inserted = insertOutput(mineralBonus);
+        if (inserted > 0) {
+            mineralBonus.shrink(inserted);
             setChanged();
-        } else if (ItemStack.isSameItemSameComponents(output, mineralBonus)) {
-            int transfer = Math.min(mineralBonus.getCount(), output.getMaxStackSize() - output.getCount());
-            if (transfer > 0) {
-                output.grow(transfer);
-                mineralBonus.shrink(transfer);
-                setChanged();
-            }
         }
     }
 
-    private boolean hasRecipeWork(RecipeType<? extends AbstractCookingRecipe> type) {
-        if (!mineralBonus.isEmpty() || items.get(0).isEmpty()) return false;
-        AbstractCookingRecipe nextRecipe = findRecipe(type);
-        return nextRecipe != null && canOutput(assemble(nextRecipe));
+    private CookingJob findJob(ServerLevel server, RecipeType<? extends AbstractCookingRecipe> type) {
+        if (!mineralBonus.isEmpty()) return null;
+        int lanes = storageSlots();
+        for (int offset = 0; offset < lanes; offset++) {
+            int lane = (inputLane + offset) % lanes;
+            ItemStack input = items.get(FurnaceSlots.index(INPUT, lane));
+            if (input.isEmpty()) continue;
+            SingleRecipeInput single = new SingleRecipeInput(input);
+            var recipe = server.recipeAccess().getRecipeFor(type, single, server).orElse(null);
+            if (recipe == null) continue;
+            ItemStack result = recipe.value().assemble(single, server.registryAccess());
+            if (!result.isEmpty() && canOutput(result)) return new CookingJob(lane, recipe, result);
+        }
+        return null;
+    }
+
+    private record CookingJob(int lane, RecipeHolder<? extends AbstractCookingRecipe> recipe, ItemStack result) {}
+
+    private int outputRoom(ItemStack output, ItemStack result) {
+        if (output.isEmpty()) return getMaxStackSize(result);
+        if (!ItemStack.isSameItemSameComponents(output, result)) return 0;
+        return Math.max(0, getMaxStackSize(output) - output.getCount());
+    }
+
+    private boolean canOutput(ItemStack result) {
+        int remaining = result.getCount();
+        for (int lane = 0; lane < storageSlots(); lane++) {
+            remaining -= outputRoom(items.get(FurnaceSlots.index(OUTPUT, lane)), result);
+            if (remaining <= 0) return true;
+        }
+        return false;
+    }
+
+    private int insertOutput(ItemStack result) {
+        int remaining = result.getCount();
+        for (int pass = 0; pass < 2 && remaining > 0; pass++) {
+            for (int lane = 0; lane < storageSlots() && remaining > 0; lane++) {
+                int slot = FurnaceSlots.index(OUTPUT, lane);
+                ItemStack output = items.get(slot);
+                if (output.isEmpty() != (pass == 1)) continue;
+                int count = Math.min(remaining, outputRoom(output, result));
+                if (count == 0) continue;
+                if (output.isEmpty()) items.set(slot, result.copyWithCount(count));
+                else output.grow(count);
+                remaining -= count;
+            }
+        }
+        return result.getCount() - remaining;
     }
 
     private boolean startBurning(RecipeType<? extends AbstractCookingRecipe> type) {
@@ -228,19 +344,25 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     int consumeFuel(RecipeType<? extends AbstractCookingRecipe> type) {
-        ItemStack fuel = items.get(1);
-        int duration = fuel.getBurnTime(type, level.fuelValues());
-        if (duration <= 0) return 0;
+        for (int lane = 0; lane < storageSlots(); lane++) {
+            int slot = FurnaceSlots.index(FUEL, lane);
+            ItemStack fuel = items.get(slot);
+            int duration = fuel.getBurnTime(type, level.fuelValues());
+            if (duration <= 0) continue;
 
-        ItemStack remainder = fuel.getCraftingRemainder();
-        fuel.shrink(1);
-        if (!remainder.isEmpty()) {
-            if (fuel.isEmpty()) items.set(1, remainder);
-            else overflow.add(remainder); // A stacked modded fuel can also return a container.
+            ItemStack remainder = fuel.getCraftingRemainder();
+            fuel.shrink(1);
+            if (!remainder.isEmpty()) {
+                if (fuel.isEmpty()) items.set(slot, remainder);
+                else overflow.add(remainder);
+            }
+            setChanged();
+            return duration;
         }
-        setChanged();
-        return duration;
+        return 0;
     }
+
+    public int storageSlots() { return FurnaceSlots.bankSize(items.get(UPGRADE_SLOT)); }
 
     TechUpgradeItem upgrade() { return TechUpgradeItem.of(items.get(UPGRADE_SLOT)); }
     public boolean isGenerating() {
@@ -252,31 +374,6 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         if (stack.isEmpty()) return false;
         var energy = ItemAccess.forStack(stack).getCapability(Capabilities.Energy.ITEM);
         return energy != null && energy.getCapacityAsLong() > 0;
-    }
-
-    private AbstractCookingRecipe findRecipe(RecipeType<? extends AbstractCookingRecipe> type) {
-        return level instanceof ServerLevel server && !items.getFirst().isEmpty()
-                ? server.recipeAccess().getRecipeFor(type, new SingleRecipeInput(items.getFirst()), server)
-                        .map(RecipeHolder::value).orElse(null)
-                : null;
-    }
-
-    private ItemStack assemble(AbstractCookingRecipe recipe) {
-        return recipe.assemble(new SingleRecipeInput(items.getFirst()), level.registryAccess());
-    }
-
-    private boolean canOutput(ItemStack result) {
-        ItemStack output = items.get(2);
-        return output.isEmpty() || ItemStack.isSameItemSameComponents(output, result)
-                && output.getCount() + result.getCount() <= output.getMaxStackSize();
-    }
-
-    private void smelt(ItemStack result) {
-        if (!canOutput(result)) return;
-        if (items.get(2).isEmpty()) items.set(2, result.copy());
-        else items.get(2).grow(result.getCount());
-        items.get(0).shrink(1);
-        setChanged();
     }
 
     /** Awards the recipe experience accumulated since the previous output collection. */
@@ -383,6 +480,8 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         burnTotal = Math.max(0, input.getIntOr("BurnTotal", 0));
         cook = Math.max(0, input.getIntOr("Cook", 0));
         cookTotal = Math.max(1, input.getIntOr("CookTotal", 200));
+        inputLane = Math.clamp(input.getIntOr("CookLane", 0), 0, MAX_BANK_SIZE - 1);
+        cookingRecipe = input.getString("CookingRecipe").map(Identifier::tryParse).orElse(null);
         color = input.getIntOr("Color", 0);
         colorCustomized = input.getBooleanOr("ColorCustomized", false);
         pendingExperience = Math.max(0, input.getFloatOr("PendingExperience", 0));
@@ -416,6 +515,8 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         output.putInt("BurnTotal", burnTotal);
         output.putInt("Cook", cook);
         output.putInt("CookTotal", cookTotal);
+        output.putInt("CookLane", inputLane);
+        if (cookingRecipe != null) output.putString("CookingRecipe", cookingRecipe.toString());
         output.putInt("Color", color);
         output.putBoolean("ColorCustomized", colorCustomized);
         output.putFloat("PendingExperience", pendingExperience);
@@ -434,9 +535,10 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
     @Override public int getContainerSize() { return SLOT_COUNT; }
     public int getInventorySignal() {
-        int visibleSize = isGenerating() ? SLOT_COUNT : CHARGE_SLOT;
+        int visibleSize = FurnaceSlots.index(INPUT, storageSlots()) - (isGenerating() ? 0 : 1);
         float fullness = 0;
-        for (int slot = 0; slot < visibleSize; slot++) {
+        for (int slot = 0; slot < FurnaceSlots.index(INPUT, storageSlots()); slot++) {
+            if (slot == CHARGE_SLOT && !isGenerating()) continue;
             ItemStack stack = getItem(slot);
             if (!stack.isEmpty()) fullness += (float) stack.getCount() / getMaxStackSize(stack);
         }
@@ -452,6 +554,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     @Override public ItemStack removeItem(int index, int count) {
+        if (index == UPGRADE_SLOT && !FurnaceSlots.fitsUpgrade(this, ItemStack.EMPTY)) return ItemStack.EMPTY;
         ItemStack removed = net.minecraft.world.ContainerHelper.removeItem(items, index, count);
         if (!removed.isEmpty()) {
             setChanged();
@@ -464,6 +567,7 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     @Override public ItemStack removeItemNoUpdate(int index) {
+        if (index == UPGRADE_SLOT && !FurnaceSlots.fitsUpgrade(this, ItemStack.EMPTY)) return ItemStack.EMPTY;
         ItemStack removed = net.minecraft.world.ContainerHelper.takeItem(items, index);
         if (index == 3 || index == 4) {
             if (index == 3) normalizeVisualColor();
@@ -473,8 +577,9 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     @Override public void setItem(int index, ItemStack stack) {
+        if (index == UPGRADE_SLOT && (level == null || !level.isClientSide()) && !FurnaceSlots.fitsUpgrade(this, stack)) return;
         items.set(index, stack);
-        if (index >= 3) normalizeSpecialStacks();
+        if (index >= CORE && index < BASE_COUNT) normalizeSpecialStacks();
         else stack.setCount(Math.min(stack.getCount(), getMaxStackSize()));
         setChanged();
         if (index == 3 || index == 4) {
@@ -483,10 +588,10 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         }
     }
 
-    public int getSlotLimit(int slot) { return slot >= 3 && slot < SLOT_COUNT ? 1 : getMaxStackSize(); }
+    public int getSlotLimit(int slot) { return slot >= CORE && slot < BASE_COUNT ? 1 : getMaxStackSize(); }
 
     private void normalizeSpecialStacks() {
-        for (int slot = 3; slot < SLOT_COUNT; slot++) {
+        for (int slot = CORE; slot < BASE_COUNT; slot++) {
             ItemStack stack = items.get(slot);
             if (stack.getCount() > 1) {
                 ItemStack excess = stack.copy();
@@ -513,12 +618,20 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
     }
 
     @Override public boolean canPlaceItem(int index, ItemStack stack) {
+        int group = FurnaceSlots.group(index);
+        if (group >= 0) {
+            if (FurnaceSlots.lane(index) >= storageSlots()) return false;
+            return switch (group) {
+                case INPUT -> !isGenerating() && !isComponent(stack);
+                case FUEL -> level != null && stack.getBurnTime(acceptedFuelType(), level.fuelValues()) > 0;
+                default -> false;
+            };
+        }
         return switch (index) {
-            case 0 -> !isGenerating() && !isComponent(stack);
-            case 1 -> level != null && stack.getBurnTime(acceptedFuelType(), level.fuelValues()) > 0;
-            case 3 -> items.get(3).isEmpty() && isCore(stack);
-            case 4 -> items.get(4).isEmpty() && isModule(stack);
-            case UPGRADE_SLOT -> items.get(UPGRADE_SLOT).isEmpty() && TechUpgradeItem.of(stack) != null;
+            case CORE -> items.get(CORE).isEmpty() && isCore(stack);
+            case MODULE -> items.get(MODULE).isEmpty() && isModule(stack);
+            case UPGRADE_SLOT -> items.get(UPGRADE_SLOT).isEmpty() && TechUpgradeItem.of(stack) != null
+                    && FurnaceSlots.fitsUpgrade(this, stack);
             case CHARGE_SLOT -> isGenerating() && isRechargeable(stack);
             default -> false;
         };

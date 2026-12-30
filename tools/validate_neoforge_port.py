@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.62" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.63" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -520,10 +520,7 @@ assert "FIRE_PASSES = new RenderType[5]" in RENDERER
 # carried-item rendering. The foreground only schedules the tooltip.
 screen = (JAVA / "client/TechFurnaceScreen.java").read_text()
 background = screen.split("protected void renderBg(", 1)[1].split("private void sprite(", 1)[0]
-for x, y in (("INPUT_X", "INPUT_Y"), ("fuel.x", "fuel.y"),
-             ("OUTPUT_X", "OUTPUT_Y"), ("CHARGE_X", "GENERATOR_SLOT_Y")):
-    border = f"frame(graphics, {x} - 1, {y} - 1, 18, 18, color);"
-    assert background.index("else nativeSlot(") < background.index(border)
+assert background.index("else nativeSlot(") < background.index("frame(graphics, slot.x - 1, slot.y - 1, 18, 18, color);")
 render = screen.split("void render(GuiGraphics", 1)[1].split("void renderBackground(", 1)[0]
 assert render.index("super.render(") < render.index("renderTooltip(")
 
@@ -537,6 +534,9 @@ assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_BAR_Y"] + pixels["ENERGY_BAR_HEIGHT"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
         < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
+
+assert pixels["BANK_LABEL_Y"] + 8 < pixels["BANK_SLOT_Y"]
+assert pixels["BANK_SLOT_Y"] + 2 * pixels["SLOT_STEP"] + 17 <= 123
 
 # Only held display contexts opt into the 3D model.
 hands = {"firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand"}
@@ -649,7 +649,8 @@ for index, pixel in enumerate(generator_frame):
     assert pixel == generator_frame[y * 32 + 31 - x] == generator_frame[(31 - y) * 32 + x]
 assert len({generator_frame[index] for index in grille}) == 2
 
-center_bounds = {"fuel": (7, 7, 25, 25), "mineral": (7, 8, 25, 24), "generator": (4, 4, 28, 28)}
+center_bounds = {"fuel": (7, 7, 25, 25), "mineral": (7, 8, 25, 24), "generator": (4, 4, 28, 28),
+                 "storage": (7, 7, 25, 25)}
 tints = {"iron": 0xF2F3F6, "gold": 0xFFCC53, "emerald": 0x5BD481, "diamond": 0x66DEEE, "netherite": 0x82746D}
 for category, bounds in center_bounds.items():
     size, center = rgba_png(item_textures / f"upgrade_center_{category}.png")

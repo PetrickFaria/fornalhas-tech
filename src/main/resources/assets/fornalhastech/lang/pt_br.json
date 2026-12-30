@@ -43,5 +43,15 @@
   "tooltip.fornalhastech.upgrade.mineral": "%s%% de chance de obter um lingote adicional de minério bruto.",
   "tooltip.fornalhastech.upgrade.generator": "Ativa o modo gerador. Capacidade: %s ER.",
   "container.fornalhastech.generator.energy": "%s / %s ER",
-  "container.fornalhastech.generator": "Gerador de Energia Redstônica"
+  "container.fornalhastech.generator": "Gerador de Energia Redstônica",
+  "item.fornalhastech.upgrade_storage_iron": "Aprimorador de Armazenamento (Ferro)",
+  "item.fornalhastech.upgrade_storage_gold": "Aprimorador de Armazenamento (Ouro)",
+  "item.fornalhastech.upgrade_storage_emerald": "Aprimorador de Armazenamento (Esmeralda)",
+  "item.fornalhastech.upgrade_storage_diamond": "Aprimorador de Armazenamento (Diamante)",
+  "item.fornalhastech.upgrade_storage_netherite": "Aprimorador de Armazenamento (Netherita)",
+  "tooltip.fornalhastech.upgrade.storage": "%s slots em cada grupo da fornalha.",
+  "container.fornalhastech.storage.fuel": "Combustível",
+  "container.fornalhastech.storage.input": "Entrada",
+  "container.fornalhastech.storage.output": "Saída",
+  "container.fornalhastech.storage.empty_slots": "Esvazie os slots adicionais que serão fechados."
 }

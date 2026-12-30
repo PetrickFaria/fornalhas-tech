@@ -29,7 +29,7 @@ public class FornalhasTech {
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {
         event.registerBlockEntity(Capabilities.Item.BLOCK, ModBlockEntities.TECH_FURNACE.get(),
-                (furnace, side) -> furnace.itemHandler());
+                (furnace, side) -> furnace.itemHandler(side));
         event.registerBlockEntity(Capabilities.Energy.BLOCK, ModBlockEntities.TECH_FURNACE.get(),
                 (furnace, side) -> furnace.energyHandler());
     }

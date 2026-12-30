@@ -169,9 +169,9 @@ class NeoForgeMigrationTest {
     }
 
     @Test
-    void craftsAllFifteenUpgrades(MinecraftServer server) {
+    void craftsAllTwentyUpgrades(MinecraftServer server) {
         Item nugget = Items.IRON_NUGGET, dust = Items.REDSTONE;
-        Item[] centers = {Items.COAL, Items.RAW_IRON, Items.REDSTONE_BLOCK};
+        Item[] centers = {Items.COAL, Items.RAW_IRON, Items.REDSTONE_BLOCK, Items.CHEST};
         Item[] materials = {Items.GOLD_INGOT, Items.EMERALD, Items.DIAMOND, Items.NETHERITE_INGOT};
         for (Category category : Category.values()) {
             Item previous = ModItems.upgrade(category, Tier.IRON).get();

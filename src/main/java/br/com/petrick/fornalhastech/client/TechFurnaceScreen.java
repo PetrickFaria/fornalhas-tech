@@ -2,6 +2,7 @@ package br.com.petrick.fornalhastech.client;
 
 import static br.com.petrick.fornalhastech.menu.TechFurnaceLayout.*;
 import br.com.petrick.fornalhastech.menu.TechFurnaceMenu;
+import br.com.petrick.fornalhastech.blockentity.FurnaceSlots;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -11,8 +12,12 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.ChatFormatting;
 import java.text.NumberFormat;
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 
 public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> {
     private static final Identifier FURNACE_SPRITES = Identifier.fromNamespaceAndPath("fornalhastech", "textures/gui/furnace_indicators.png");
@@ -62,11 +67,11 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             int selected = Math.max(0, Math.min(6, menu.getVisualColorIndex()));
             int color = COLORS[selected];
             // The slot rims belong behind both the stored items and the carried stack.
-            if (!menu.isGenerating()) frame(graphics, INPUT_X - 1, INPUT_Y - 1, 18, 18, color);
-            Slot fuel = menu.getSlot(TechFurnaceMenu.FUEL_MENU_SLOT);
-            frame(graphics, fuel.x - 1, fuel.y - 1, 18, 18, color);
-            if (menu.isGenerating()) frame(graphics, CHARGE_X - 1, GENERATOR_SLOT_Y - 1, 18, 18, color);
-            else frame(graphics, OUTPUT_X - 1, OUTPUT_Y - 1, 18, 18, color);
+            for (Slot slot : menu.slots) {
+                if (slot.isActive() && (FurnaceSlots.group(slot.index) >= 0 || slot.index == FurnaceSlots.CHARGE)) {
+                    frame(graphics, slot.x - 1, slot.y - 1, 18, 18, color);
+                }
+            }
         }
 
         if (menu.isGenerating()) {
@@ -74,14 +79,19 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             return;
         }
 
+        int size = menu.storageSlots();
+        int fireX = size > 1 ? BANK_FIRE_X : FIRE_X;
+        int fireY = size > 1 ? bankCenterY(size) - 7 : FIRE_Y;
+        int arrowX = size > 1 ? BANK_ARROW_X : ARROW_X;
+        int arrowY = size > 1 ? bankCenterY(size) - 8 : ARROW_Y;
         // Original furnace sprites at 1:1; only their baked gray background is transparent.
-        sprite(graphics, FIRE_X, FIRE_Y, 56, 36, 14, 14);
-        sprite(graphics, ARROW_X, ARROW_Y, 79, 34, 24, 16);
+        sprite(graphics, fireX, fireY, 56, 36, 14, 14);
+        sprite(graphics, arrowX, arrowY, 79, 34, 24, 16);
         int flameRows = menu.getBurnProgress();
-        if (flameRows > 0) sprite(graphics, FIRE_X, FIRE_Y + 14 - flameRows,
+        if (flameRows > 0) sprite(graphics, fireX, fireY + 14 - flameRows,
                 176, 14 - flameRows, 14, flameRows);
         int progress = menu.getCookProgress();
-        if (progress > 0) sprite(graphics, ARROW_X, ARROW_Y, 176, 14, progress, 16);
+        if (progress > 0) sprite(graphics, arrowX, arrowY, 176, 14, progress, 16);
     }
 
     private void renderGenerator(GuiGraphics graphics) {
@@ -141,14 +151,35 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
                     energyNumbers.format(menu.getStoredEnergy()), energyNumbers.format(menu.getEnergyCapacity()));
             graphics.drawString(font, energy, (imageWidth - font.width(energy)) / 2, ENERGY_LABEL_Y, 0xFF581420, false);
         }
+        if (menu.storageSlots() > 1) {
+            drawBankLabel(graphics, FurnaceSlots.FUEL, "container.fornalhastech.storage.fuel");
+            drawBankLabel(graphics, FurnaceSlots.INPUT, "container.fornalhastech.storage.input");
+            drawBankLabel(graphics, FurnaceSlots.OUTPUT, "container.fornalhastech.storage.output");
+        }
         graphics.drawString(font, Component.translatable("container.inventory"), INVENTORY_X, INVENTORY_TITLE_Y, 0xFF33383B, false);
     }
 
+    @Override protected List<Component> getTooltipFromContainerItem(ItemStack item) {
+        List<Component> tooltip = super.getTooltipFromContainerItem(item);
+        if (hoveredSlot == null || hoveredSlot.index != FurnaceSlots.UPGRADE || !menu.hasItemsInExpandedSlots()) {
+            return tooltip;
+        }
+        var withWarning = new ArrayList<>(tooltip);
+        withWarning.add(Component.translatable("container.fornalhastech.storage.empty_slots").withStyle(ChatFormatting.YELLOW));
+        return withWarning;
+    }
+
+    private void drawBankLabel(GuiGraphics graphics, int group, String key) {
+        Component label = Component.translatable(key);
+        graphics.drawString(font, label, bankCenterX(group) - font.width(label) / 2, BANK_LABEL_Y, 0xFF33383B, false);
+    }
+
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        Slot previousFuel = menu.getSlot(TechFurnaceMenu.FUEL_MENU_SLOT);
-        menu.updateFuelSlotPosition();
-        Slot fuel = menu.getSlot(TechFurnaceMenu.FUEL_MENU_SLOT);
-        if (fuel != previousFuel && quickCraftSlots.remove(previousFuel)) quickCraftSlots.add(fuel);
+        if (menu.updateProcessingSlotPositions() && !quickCraftSlots.isEmpty()) {
+            var positioned = quickCraftSlots.stream().map(slot -> menu.getSlot(slot.index)).toList();
+            quickCraftSlots.clear();
+            quickCraftSlots.addAll(positioned);
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
     }

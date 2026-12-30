@@ -1,6 +1,8 @@
 package br.com.petrick.fornalhastech;
 
 import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
+import br.com.petrick.fornalhastech.blockentity.FurnaceSlots;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem.Tier;
 import br.com.petrick.fornalhastech.registry.ModBlocks;
@@ -72,6 +74,47 @@ class TechUpgradeTest {
         assertEquals(15_995, stored.getLongOr("FuelEnergyPotential", -1));
         assertEquals(123, stored.getIntOr("GenerationRemainder", -1));
         assertEquals(10_037, stored.getLongOr("FuelUnits", -1));
+    }
+
+    @Test
+    void storageUpgradesKeepAllSlotsAndRejectUnsafeDowngrades(MinecraftServer server) {
+        var furnace = newFurnace();
+        assertEquals(1, furnace.storageSlots());
+        for (Tier tier : Tier.values()) {
+            furnace.setItem(UPGRADE_SLOT, new ItemStack(ModItems.upgrade(Category.STORAGE, tier).get()));
+            assertEquals(tier.ordinal() + 2, furnace.storageSlots());
+        }
+
+        for (int lane = 0; lane < FurnaceSlots.MAX_BANK_SIZE; lane++) {
+            furnace.setItem(FurnaceSlots.index(FurnaceSlots.INPUT, lane), new ItemStack(Items.RAW_IRON, 64));
+            furnace.setItem(FurnaceSlots.index(FurnaceSlots.FUEL, lane), new ItemStack(Items.COAL, 64));
+            furnace.setItem(FurnaceSlots.index(FurnaceSlots.OUTPUT, lane), new ItemStack(Items.IRON_INGOT, 64));
+        }
+
+        var restored = newFurnace();
+        load(server, restored, furnace.saveWithoutMetadata(server.registryAccess()));
+        assertEquals(6, restored.storageSlots());
+        for (int slot = 0; slot < FurnaceSlots.COUNT; slot++) {
+            assertTrue(ItemStack.matches(furnace.getItem(slot), restored.getItem(slot)), "slot " + slot);
+        }
+        assertTrue(restored.removeItem(UPGRADE_SLOT, 1).isEmpty());
+        assertTrue(restored.removeItemNoUpdate(UPGRADE_SLOT).isEmpty());
+        try (var transaction = Transaction.openRoot()) {
+            var installed = ItemResource.of(restored.getItem(UPGRADE_SLOT));
+            assertEquals(0, restored.itemHandler().extract(UPGRADE_SLOT, installed, 1, transaction));
+        }
+        var iron = new ItemStack(ModItems.upgrade(Category.STORAGE, Tier.IRON).get());
+        restored.setItem(UPGRADE_SLOT, iron);
+        assertEquals(6, restored.storageSlots());
+        for (int lane = 2; lane < FurnaceSlots.MAX_BANK_SIZE; lane++) {
+            for (int group = FurnaceSlots.INPUT; group <= FurnaceSlots.OUTPUT; group++) {
+                assertEquals(64, restored.removeItem(FurnaceSlots.index(group, lane), 64).getCount());
+            }
+        }
+        restored.setItem(UPGRADE_SLOT, iron);
+        assertEquals(2, restored.storageSlots());
+        assertEquals(64, restored.getItem(FurnaceSlots.index(FurnaceSlots.INPUT, 1)).getCount());
+        assertFalse(restored.canPlaceItem(FurnaceSlots.index(FurnaceSlots.INPUT, 2), new ItemStack(Items.RAW_IRON)));
     }
 
     private static TechFurnaceEntity newFurnace() {

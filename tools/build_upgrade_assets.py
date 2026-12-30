@@ -22,9 +22,10 @@ CATEGORIES = {
     "fuel": ("Eficiência de Combustível", "Fuel Efficiency", "coal"),
     "mineral": ("Eficiência Mineral", "Mineral Efficiency", "raw_iron"),
     "generator": ("Geração Energética", "Power Generation", "redstone_block"),
+    "storage": ("Armazenamento", "Storage", "chest"),
 }
 CONTENTS = {"fuel": "item/coal", "mineral": "item/raw_iron", "generator": "block/redstone_block"}
-ROW_LABELS = {"fuel": "Combustível", "mineral": "Mineral", "generator": "Energia"}
+ROW_LABELS = {"fuel": "Combustível", "mineral": "Mineral", "generator": "Energia", "storage": "Armazenamento"}
 SIZE = 32
 OPENING = 24
 ITEM_SIZE = 18
@@ -93,6 +94,15 @@ def add_darker_backing(frame, center):
     return frame
 
 
+def chest_front(texture):
+    front = Image.new("RGBA", (14, 14))
+    # SOUTH faces of the vanilla chest model: body, lid, and lock.
+    front.paste(texture.crop((42, 33, 56, 43)).transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, 4))
+    front.paste(texture.crop((42, 14, 56, 19)).transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, 0))
+    front.paste(texture.crop((4, 1, 6, 5)).transpose(Image.Transpose.FLIP_TOP_BOTTOM), (6, 3))
+    return front
+
+
 def build_sprites(client_jar):
     with ZipFile(client_jar) as client:
         frame = resize_frame(read_texture(client, "item/item_frame"))
@@ -101,6 +111,7 @@ def build_sprites(client_jar):
                                      OPENING if category == "generator" else ITEM_SIZE)
             for category, path in CONTENTS.items()
         }
+        contents["storage"] = center_texture(chest_front(read_texture(client, "entity/chest/normal")), ITEM_SIZE)
 
     item_textures = TEXTURES / "item"
     generator_frame, contents["generator"] = add_energy_grille(frame, contents["generator"])
@@ -137,7 +148,9 @@ def build_sheet(destination, frames, contents):
     heading = ImageFont.truetype("DejaVuSans-Bold.ttf", 27)
     label = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
     small = ImageFont.truetype("DejaVuSans.ttf", 15)
-    title = {1: "Aprimoradores de Geração Energética", 2: "Aprimoradores de Eficiência"}.get(len(contents), "Aprimoradores Tech")
+    title = {("generator",): "Aprimoradores de Geração Energética",
+             ("fuel", "mineral"): "Aprimoradores de Eficiência",
+             ("storage",): "Aprimoradores de Armazenamento"}.get(tuple(contents), "Aprimoradores Tech")
     draw.text((27, 20), title, font=heading, fill="#F0F4F6")
     draw.text((28, 59), "Sprites de 32 × 32 px · Ampliação 4× e tamanho de slot de 16 px",
               font=small, fill="#B9C8D0")
@@ -146,7 +159,8 @@ def build_sheet(destination, frames, contents):
     for row, (category, center) in enumerate(contents.items()):
         category_frame = frames[category]
         top = 145 + 181 * row
-        draw.text((18, top + 68), ROW_LABELS[category], font=small, fill="#E0E9EC")
+        if len(contents) > 1:
+            draw.text((18, top + 68), ROW_LABELS[category], font=small, fill="#E0E9EC")
         for column, (_, _, _, color) in enumerate(TIERS.values()):
             x = 173 + 191 * column
             rgb = (color >> 16, (color >> 8) & 255, color & 255)
@@ -186,6 +200,11 @@ def build_items():
             previous = identifier
 
     pt.update({
+        "tooltip.fornalhastech.upgrade.storage": "%s slots em cada grupo da fornalha.",
+        "container.fornalhastech.storage.fuel": "Combustível",
+        "container.fornalhastech.storage.input": "Entrada",
+        "container.fornalhastech.storage.output": "Saída",
+        "container.fornalhastech.storage.empty_slots": "Esvazie os slots adicionais que serão fechados.",
         "tooltip.fornalhastech.upgrade.fuel": "Reduz o consumo de combustível em %s%%.",
         "tooltip.fornalhastech.upgrade.mineral": "%s%% de chance de obter um lingote adicional de minério bruto.",
         "tooltip.fornalhastech.upgrade.generator": "Ativa o modo gerador. Capacidade: %s ER.",
@@ -193,6 +212,11 @@ def build_items():
         "container.fornalhastech.generator.energy": "%s / %s ER",
     })
     en.update({
+        "tooltip.fornalhastech.upgrade.storage": "%s slots in each furnace group.",
+        "container.fornalhastech.storage.fuel": "Fuel",
+        "container.fornalhastech.storage.input": "Input",
+        "container.fornalhastech.storage.output": "Output",
+        "container.fornalhastech.storage.empty_slots": "Empty the additional slots that would close.",
         "tooltip.fornalhastech.upgrade.fuel": "Reduces fuel consumption by %s%%.",
         "tooltip.fornalhastech.upgrade.mineral": "%s%% chance of an extra ingot from raw ore.",
         "tooltip.fornalhastech.upgrade.generator": "Enables generator mode. Capacity: %s FE.",
@@ -241,7 +265,8 @@ def build_fronts():
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("client_jar", type=Path, help="Local Minecraft 1.21.11 client JAR")
-    parser.add_argument("--sheet", type=Path, help="Optional PNG showing the 15 items")
+    parser.add_argument("--sheet", type=Path, help="Optional PNG showing all upgrades")
+    parser.add_argument("--storage-sheet", type=Path, help="Optional PNG showing the five storage items")
     parser.add_argument("--generator-sheet", type=Path, help="Optional PNG showing the five generator items")
     parser.add_argument("--efficiency-sheet", type=Path, help="Optional PNG showing the ten efficiency items")
     parser.add_argument("--sprites-only", action="store_true", help="Skip recipe, translation and front panel generation")
@@ -249,6 +274,8 @@ if __name__ == "__main__":
     frames, contents = build_sprites(args.client_jar)
     if args.sheet:
         build_sheet(args.sheet, frames, contents)
+    if args.storage_sheet:
+        build_sheet(args.storage_sheet, frames, {"storage": contents["storage"]})
     if args.generator_sheet:
         build_sheet(args.generator_sheet, frames, {"generator": contents["generator"]})
     if args.efficiency_sheet:
