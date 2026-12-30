@@ -1,16 +1,18 @@
 {
   "type": "minecraft:crafting_shaped",
+  "category": "misc",
   "pattern": [
-    "nEn",
-    "nGn",
-    "nnn"
+    "LML",
+    "LAL",
+    "LLL"
   ],
   "key": {
-    "n": "minecraft:iron_nugget",
-    "E": "minecraft:emerald_block",
-    "G": "fornalhastech:core_gold"
+    "L": "minecraft:iron_ingot",
+    "M": "minecraft:emerald_block",
+    "A": "fornalhastech:core_gold"
   },
   "result": {
-    "id": "fornalhastech:core_emerald"
+    "id": "fornalhastech:core_emerald",
+    "count": 1
   }
 }

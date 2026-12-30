@@ -49,9 +49,15 @@
   "item.fornalhastech.upgrade_storage_emerald": "Aprimorador de Armazenamento (Esmeralda)",
   "item.fornalhastech.upgrade_storage_diamond": "Aprimorador de Armazenamento (Diamante)",
   "item.fornalhastech.upgrade_storage_netherite": "Aprimorador de Armazenamento (Netherita)",
-  "tooltip.fornalhastech.upgrade.storage": "%s slots em cada grupo da fornalha.",
+  "tooltip.fornalhastech.upgrade.storage": "Entrada: %s · Combustível: %s · Saída: %s",
   "container.fornalhastech.storage.fuel": "Combustível",
   "container.fornalhastech.storage.input": "Entrada",
   "container.fornalhastech.storage.output": "Saída",
-  "container.fornalhastech.storage.empty_slots": "Esvazie os slots adicionais que serão fechados."
+  "container.fornalhastech.storage.empty_slots": "Esvazie os slots adicionais que serão fechados.",
+  "item.fornalhastech.upgrade_fuel_copper": "Aprimorador de Eficiência de Combustível (Cobre)",
+  "item.fornalhastech.upgrade_mineral_copper": "Aprimorador de Eficiência Mineral (Cobre)",
+  "item.fornalhastech.upgrade_generator_copper": "Aprimorador de Geração Energética (Cobre)",
+  "item.fornalhastech.upgrade_storage_copper": "Aprimorador de Armazenamento (Cobre)",
+  "item.fornalhastech.core_copper": "Núcleo Tech (Cobre)",
+  "container.fornalhastech.tech_furnace.core_copper": "Fornalha Tech (Cobre)"
 }

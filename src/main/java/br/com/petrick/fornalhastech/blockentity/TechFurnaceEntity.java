@@ -55,19 +55,24 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
     public static final int UPGRADE_SLOT = UPGRADE;
     public static final int CHARGE_SLOT = CHARGE;
     public static final int SLOT_COUNT = COUNT;
-    private static final int FUEL_SCALE = 100;
+    private static final int FUEL_PER_WORK = 100;
+    private static final int FUEL_SCALE = FUEL_PER_WORK * FuelWork.WORK_PER_TICK;
+    // Color IDs are persisted. Copper is appended without renumbering the old palette.
+    public static final int COPPER_COLOR = 7;
     private final FurnaceGenerator generator = new FurnaceGenerator(this);
     private long fuelUnits;
     private ItemStack mineralBonus = ItemStack.EMPTY;
     private int burnTotal;
-    private int cook;
-    private int cookTotal = 200;
+    private int activeFuelLane;
+    private long cook;
+    private long cookTotal = FuelWork.halfTicks(200);
     private int inputLane;
     private Identifier cookingRecipe;
     private int color;
     private boolean colorCustomized;
     private float pendingExperience;
     // Legacy stacks are retained in NBT until safely returned to the world on a server tick.
+    private final java.util.List<ItemStack> fuelOverflow = new java.util.ArrayList<>();
     private final java.util.List<ItemStack> overflow = new java.util.ArrayList<>();
     private final class FurnaceItemHandler extends ItemStacksResourceHandler {
         FurnaceItemHandler() {
@@ -137,7 +142,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
         private boolean visible(int lane) {
             int slot = slot(lane);
-            if (FurnaceSlots.lane(slot) >= storageSlots()) return false;
+            if (FurnaceSlots.lane(slot) >= storageSlots(FurnaceSlots.group(slot))) return false;
             if (lane < MAX_BANK_SIZE) return group == FUEL || !isGenerating();
             var stack = items.get(slot);
             return stack.is(Items.BUCKET) || stack.is(Items.WATER_BUCKET);
@@ -181,7 +186,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     @Override
     public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction side) {
-        if (side != Direction.DOWN || FurnaceSlots.lane(slot) >= storageSlots()) return false;
+        if (side != Direction.DOWN || FurnaceSlots.lane(slot) >= storageSlots(FurnaceSlots.group(slot))) return false;
         return switch (FurnaceSlots.group(slot)) {
             case OUTPUT -> !isGenerating();
             case FUEL -> stack.is(Items.BUCKET) || stack.is(Items.WATER_BUCKET);
@@ -190,7 +195,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
     }
 
     // Existing core progression values are retained as cooking-speed multipliers.
-    private static final int[] SPEED = {1, 2, 3, 5, 7, 9, 11};
+    private static final int[] SPEED = {2, 4, 6, 10, 14, 18, 22, 5};
 
     private boolean checkedIdleLight;
 
@@ -211,8 +216,9 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
         furnace.normalizeSpecialStacks();
         furnace.returnOverflow();
+        furnace.restoreFuelOverflow();
         long oldFuel = furnace.fuelUnits;
-        int oldCook = furnace.cook;
+        long oldCook = furnace.cook;
         boolean oldLit = state.getValue(TechFurnaceBlock.LIT);
         boolean oldCore = state.getValue(TechFurnaceBlock.CORE);
         int mode = furnace.mode();
@@ -242,7 +248,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         int speed = SPEED[coreTier()];
         if (job == null) {
             // Keep the existing burn behavior when there is no usable recipe or output space.
-            fuelUnits = Math.max(0, fuelUnits - speed * FUEL_SCALE);
+            fuelUnits = Math.max(0, fuelUnits - speed * FUEL_PER_WORK);
             cook = 0;
             cookingRecipe = null;
             return false;
@@ -255,7 +261,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         AbstractCookingRecipe recipe = job.recipe().value();
         var upgrade = upgrade();
         int cost = fuelCost();
-        cookTotal = Math.max(1, recipe.cookingTime());
+        cookTotal = FuelWork.halfTicks(Math.max(1, recipe.cookingTime()));
         int budget = FuelWork.step(speed, cook, cookTotal);
         int progressed = 0;
         while (budget > 0) {
@@ -280,11 +286,11 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
             }
             cook = 0;
             cookingRecipe = null;
-            inputLane = (inputLane + 1) % storageSlots();
+            inputLane = (inputLane + 1) % storageSlots(INPUT);
             pendingExperience += recipe.experience();
             setChanged();
         } else if (progressed == 0 && cook > 0) {
-            cook = Math.max(0, cook - 2);
+            cook = Math.max(0, cook - FuelWork.halfTicks(2));
         }
 
         if (fuelUnits < cost && findJob(level, type) != null) startBurning(type);
@@ -306,7 +312,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private CookingJob findJob(ServerLevel server, RecipeType<? extends AbstractCookingRecipe> type) {
         if (!mineralBonus.isEmpty()) return null;
-        int lanes = storageSlots();
+        int lanes = storageSlots(INPUT);
         for (int offset = 0; offset < lanes; offset++) {
             int lane = (inputLane + offset) % lanes;
             ItemStack input = items.get(FurnaceSlots.index(INPUT, lane));
@@ -330,7 +336,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private boolean canOutput(ItemStack result) {
         int remaining = result.getCount();
-        for (int lane = 0; lane < storageSlots(); lane++) {
+        for (int lane = 0; lane < storageSlots(OUTPUT); lane++) {
             remaining -= outputRoom(items.get(FurnaceSlots.index(OUTPUT, lane)), result);
             if (remaining <= 0) return true;
         }
@@ -340,7 +346,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
     private int insertOutput(ItemStack result) {
         int remaining = result.getCount();
         for (int pass = 0; pass < 2 && remaining > 0; pass++) {
-            for (int lane = 0; lane < storageSlots() && remaining > 0; lane++) {
+            for (int lane = 0; lane < storageSlots(OUTPUT) && remaining > 0; lane++) {
                 int slot = FurnaceSlots.index(OUTPUT, lane);
                 ItemStack output = items.get(slot);
                 if (output.isEmpty() != (pass == 1)) continue;
@@ -364,16 +370,17 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private int fuelCost() {
         var upgrade = upgrade();
-        return FUEL_SCALE - (upgrade != null && upgrade.category() == Category.FUEL ? upgrade.percent() : 0);
+        return FUEL_PER_WORK - (upgrade != null && upgrade.category() == Category.FUEL ? upgrade.percent() : 0);
     }
 
     int consumeFuel(RecipeType<? extends AbstractCookingRecipe> type) {
-        for (int lane = 0; lane < storageSlots(); lane++) {
+        for (int lane = 0; lane < storageSlots(FUEL); lane++) {
             int slot = FurnaceSlots.index(FUEL, lane);
             ItemStack fuel = items.get(slot);
             int duration = fuel.getBurnTime(type, level.fuelValues());
             if (duration <= 0) continue;
 
+            activeFuelLane = lane;
             ItemStack remainder = fuel.getCraftingRemainder();
             fuel.shrink(1);
             if (!remainder.isEmpty()) {
@@ -386,7 +393,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         return 0;
     }
 
-    public int storageSlots() { return FurnaceSlots.bankSize(items.get(UPGRADE_SLOT)); }
+    public int storageSlots(int group) { return FurnaceSlots.bankSize(items.get(UPGRADE_SLOT), group); }
 
     TechUpgradeItem upgrade() { return TechUpgradeItem.of(items.get(UPGRADE_SLOT)); }
     public boolean isGenerating() {
@@ -430,8 +437,9 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     public int coreTier() { return coreTier(items.get(3)); }
 
-    private static int coreTier(ItemStack stack) {
+    public static int coreTier(ItemStack stack) {
         if (stack.is(ModItems.CORE_BASE.get())) return 1;
+        if (stack.is(ModItems.CORE_COPPER.get())) return COPPER_COLOR;
         if (stack.is(ModItems.CORE_IRON.get())) return 2;
         if (stack.is(ModItems.CORE_GOLD.get())) return 3;
         if (stack.is(ModItems.CORE_EMERALD.get())) return 4;
@@ -457,22 +465,31 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
     }
 
     public void setVisualColorIndex(int value) {
-        int allowed = coreTier();
-        if (value < 0 || value > allowed) return;
+        int tier = coreTier();
+        if (!canUseColor(tier, value)) return;
         color = value;
-        colorCustomized = allowed > 0;
+        colorCustomized = tier > 0;
         setChanged();
         refreshVisualState();
     }
 
-    public int getCookTime() { return cook; }
-    public int getCookTotal() { return cookTotal; }
+    public static boolean canUseColor(int tier, int color) {
+        if (color < 0 || color > COPPER_COLOR) return false;
+        if (color == COPPER_COLOR) return tier >= 2;
+        return color <= (tier == COPPER_COLOR ? 1 : tier);
+    }
+
+    public int getCookTime() { return (int) (cook / FuelWork.WORK_PER_TICK); }
+    public int getCookTotal() { return (int) (cookTotal / FuelWork.WORK_PER_TICK); }
     public int getBurnTime() { return (int) Math.min(Integer.MAX_VALUE, (fuelUnits + FUEL_SCALE - 1) / FUEL_SCALE); }
     public int getBurnTotal() { return burnTotal; }
+    public int getActiveFuelLane() { return Math.min(activeFuelLane, storageSlots(FUEL) - 1); }
 
     public void dropContents() {
         if (level == null || level.isClientSide()) return;
         for (ItemStack stack : items) if (!stack.isEmpty()) net.minecraft.world.level.block.Block.popResource(level, worldPosition, stack);
+        overflow.addAll(fuelOverflow);
+        fuelOverflow.clear();
         if (!mineralBonus.isEmpty()) overflow.add(mineralBonus);
         mineralBonus = ItemStack.EMPTY;
         returnOverflow();
@@ -496,14 +513,24 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
             ItemStack stack = readStack(entry, input.lookup());
             if (!stack.isEmpty()) overflow.add(stack);
         }
+        fuelOverflow.clear();
+        for (ItemStack stack : input.listOrEmpty("FuelOverflow", ItemStack.CODEC)) {
+            if (!stack.isEmpty()) fuelOverflow.add(stack);
+        }
+        for (int lane = storageSlots(FUEL); lane < MAX_BANK_SIZE; lane++) {
+            ItemStack stack = ContainerHelper.takeItem(items, FurnaceSlots.index(FUEL, lane));
+            if (!stack.isEmpty()) fuelOverflow.add(stack);
+        }
         normalizeSpecialStacks();
-        fuelUnits = Math.clamp(input.getLongOr("FuelUnits",
-                (long) Math.max(0, input.getIntOr("Burn", 0)) * FUEL_SCALE), 0, (long) Integer.MAX_VALUE * FUEL_SCALE);
+        long savedFuel = Math.clamp(input.getLongOr("FuelUnits",
+                (long) Math.max(0, input.getIntOr("Burn", 0)) * FUEL_PER_WORK), 0, (long) Integer.MAX_VALUE * FUEL_PER_WORK);
+        fuelUnits = savedFuel * FuelWork.WORK_PER_TICK + (input.getBooleanOr("FuelHalfUnit", false) ? 1 : 0);
         mineralBonus = input.read("MineralBonus", ItemStack.CODEC).orElse(ItemStack.EMPTY);
         generator.load(input);
         burnTotal = Math.max(0, input.getIntOr("BurnTotal", 0));
-        cook = Math.max(0, input.getIntOr("Cook", 0));
-        cookTotal = Math.max(1, input.getIntOr("CookTotal", 200));
+        activeFuelLane = Math.clamp(input.getIntOr("ActiveFuelLane", 0), 0, MAX_BANK_SIZE - 1);
+        cook = FuelWork.halfTicks(input.getIntOr("Cook", 0)) + (input.getBooleanOr("CookHalfTick", false) ? 1 : 0);
+        cookTotal = FuelWork.halfTicks(Math.max(1, input.getIntOr("CookTotal", 200)));
         inputLane = Math.clamp(input.getIntOr("CookLane", 0), 0, MAX_BANK_SIZE - 1);
         cookingRecipe = input.getString("CookingRecipe").map(Identifier::tryParse).orElse(null);
         color = input.getIntOr("Color", 0);
@@ -533,12 +560,20 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         var savedOverflow = output.list("SpecialOverflow", ItemStack.CODEC);
         for (ItemStack stack : overflow) savedOverflow.add(stack);
         output.putInt("Burn", getBurnTime());
-        output.putLong("FuelUnits", fuelUnits);
+        // Keep the original NBT units and save the extra half independently.
+        output.putLong("FuelUnits", fuelUnits / FuelWork.WORK_PER_TICK);
+        if (fuelUnits % FuelWork.WORK_PER_TICK != 0) output.putBoolean("FuelHalfUnit", true);
+        if (!fuelOverflow.isEmpty()) {
+            var savedFuelOverflow = output.list("FuelOverflow", ItemStack.CODEC);
+            for (ItemStack stack : fuelOverflow) savedFuelOverflow.add(stack);
+        }
         if (!mineralBonus.isEmpty()) output.store("MineralBonus", ItemStack.CODEC, mineralBonus);
         generator.save(output);
         output.putInt("BurnTotal", burnTotal);
-        output.putInt("Cook", cook);
-        output.putInt("CookTotal", cookTotal);
+        if (activeFuelLane != 0) output.putInt("ActiveFuelLane", activeFuelLane);
+        output.putInt("Cook", getCookTime());
+        if (cook % FuelWork.WORK_PER_TICK != 0) output.putBoolean("CookHalfTick", true);
+        output.putInt("CookTotal", getCookTotal());
         output.putInt("CookLane", inputLane);
         if (cookingRecipe != null) output.putString("CookingRecipe", cookingRecipe.toString());
         output.putInt("Color", color);
@@ -559,10 +594,13 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
     }
     @Override public int getContainerSize() { return SLOT_COUNT; }
     public int getInventorySignal() {
-        int visibleSize = FurnaceSlots.index(INPUT, storageSlots()) - (isGenerating() ? 0 : 1);
+        int visibleSize = 0;
         float fullness = 0;
-        for (int slot = 0; slot < FurnaceSlots.index(INPUT, storageSlots()); slot++) {
+        for (int slot = 0; slot < SLOT_COUNT; slot++) {
+            int group = FurnaceSlots.group(slot);
             if (slot == CHARGE_SLOT && !isGenerating()) continue;
+            if (group >= 0 && FurnaceSlots.lane(slot) >= storageSlots(group)) continue;
+            visibleSize++;
             ItemStack stack = getItem(slot);
             if (!stack.isEmpty()) fullness += (float) stack.getCount() / getMaxStackSize(stack);
         }
@@ -573,7 +611,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private void normalizeVisualColor() {
         int tier = coreTier();
-        if (tier == 0 || color < 0 || color > tier) colorCustomized = false;
+        if (tier == 0 || !canUseColor(tier, color)) colorCustomized = false;
         if (!colorCustomized) color = tier;
     }
 
@@ -641,10 +679,33 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         }
     }
 
+    private void restoreFuelOverflow() {
+        var pending = fuelOverflow.iterator();
+        while (pending.hasNext()) {
+            ItemStack stack = pending.next();
+            for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
+                for (int lane = 0; lane < storageSlots(FUEL) && !stack.isEmpty(); lane++) {
+                    int slot = FurnaceSlots.index(FUEL, lane);
+                    ItemStack current = items.get(slot);
+                    if (current.isEmpty()) {
+                        if (pass == 0) continue;
+                    } else if (pass == 1 || !ItemStack.isSameItemSameComponents(current, stack)) continue;
+                    int moved = Math.min(stack.getCount(), getMaxStackSize(stack) - current.getCount());
+                    if (moved <= 0) continue;
+                    if (current.isEmpty()) items.set(slot, stack.copyWithCount(moved));
+                    else current.grow(moved);
+                    stack.shrink(moved);
+                    setChanged();
+                }
+            }
+            if (stack.isEmpty()) pending.remove();
+        }
+    }
+
     @Override public boolean canPlaceItem(int index, ItemStack stack) {
         int group = FurnaceSlots.group(index);
         if (group >= 0) {
-            if (FurnaceSlots.lane(index) >= storageSlots()) return false;
+            if (FurnaceSlots.lane(index) >= storageSlots(group)) return false;
             return switch (group) {
                 case INPUT -> !isGenerating() && !isComponent(stack);
                 case FUEL -> level != null && stack.getBurnTime(acceptedFuelType(), level.fuelValues()) > 0;
@@ -669,9 +730,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         return isCore(stack) || isModule(stack) || TechUpgradeItem.of(stack) != null;
     }
     private boolean isCore(ItemStack stack) {
-        return stack.is(ModItems.CORE_BASE.get()) || stack.is(ModItems.CORE_IRON.get())
-                || stack.is(ModItems.CORE_GOLD.get()) || stack.is(ModItems.CORE_EMERALD.get())
-                || stack.is(ModItems.CORE_DIAMOND.get()) || stack.is(ModItems.CORE_NETHERITE.get());
+        return coreTier(stack) > 0;
     }
     private boolean isModule(ItemStack stack) {
         return stack.is(ModItems.MODULE_BLAST_FURNACE.get()) || stack.is(ModItems.MODULE_SMOKER.get());
@@ -699,6 +758,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     @Override public void clearContent() {
         items.clear();
+        fuelOverflow.clear();
         color = 0;
         colorCustomized = false;
         pendingExperience = 0;

@@ -25,12 +25,12 @@ public record SetVisualColorPacket(BlockPos pos, int color) implements CustomPac
     }
 
     public void handle(IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer player) || color < -1 || color > 6) return;
+        if (!(context.player() instanceof ServerPlayer player) || color < -1 || color > TechFurnaceEntity.COPPER_COLOR) return;
         if (player.containerMenu instanceof TechFurnaceMenu menu
                 && menu.getBlockPos().equals(pos)
                 && menu.stillValid(player)
                 && player.level().getBlockEntity(pos) instanceof TechFurnaceEntity furnace
-                && color <= furnace.coreTier()) {
+                && (color == -1 || TechFurnaceEntity.canUseColor(furnace.coreTier(), color))) {
             if (color >= 0) menu.setVisualColorIndex(color);
             player.openMenu(furnace);
         }

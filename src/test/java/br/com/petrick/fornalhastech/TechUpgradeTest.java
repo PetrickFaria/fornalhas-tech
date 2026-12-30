@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class TechUpgradeTest {
     @Test
     void tierValuesAndCommonOreTagsMatchTheUpgradeRules(MinecraftServer server) {
-        int[] percent = {10, 15, 20, 25, 50};
-        int[] capacity = {25_000, 50_000, 75_000, 100_000, 150_000};
+        int[] percent = {5, 10, 15, 20, 25, 50};
+        int[] capacity = {12_500, 25_000, 50_000, 75_000, 100_000, 150_000};
         for (Tier tier : Tier.values()) {
             assertEquals(percent[tier.ordinal()], ModItems.upgrade(Category.FUEL, tier).get().percent());
             assertEquals(percent[tier.ordinal()], ModItems.upgrade(Category.MINERAL, tier).get().percent());
@@ -80,21 +80,26 @@ class TechUpgradeTest {
     @Test
     void storageUpgradesKeepAllSlotsAndRejectUnsafeDowngrades(MinecraftServer server) {
         var furnace = newFurnace();
-        assertEquals(1, furnace.storageSlots());
+        assertEquals(1, furnace.storageSlots(FurnaceSlots.INPUT));
         for (Tier tier : Tier.values()) {
             furnace.setItem(UPGRADE_SLOT, new ItemStack(ModItems.upgrade(Category.STORAGE, tier).get()));
-            assertEquals(tier.ordinal() + 2, furnace.storageSlots());
+            int count = tier.ordinal() + 2;
+            assertEquals(count, furnace.storageSlots(FurnaceSlots.INPUT));
+            assertEquals(count, furnace.storageSlots(FurnaceSlots.OUTPUT));
+            assertEquals(Math.max(1, count / 2), furnace.storageSlots(FurnaceSlots.FUEL));
         }
 
         for (int lane = 0; lane < FurnaceSlots.MAX_BANK_SIZE; lane++) {
             furnace.setItem(FurnaceSlots.index(FurnaceSlots.INPUT, lane), new ItemStack(Items.RAW_IRON, 64));
-            furnace.setItem(FurnaceSlots.index(FurnaceSlots.FUEL, lane), new ItemStack(Items.COAL, 64));
+            if (lane < furnace.storageSlots(FurnaceSlots.FUEL)) {
+                furnace.setItem(FurnaceSlots.index(FurnaceSlots.FUEL, lane), new ItemStack(Items.COAL, 64));
+            }
             furnace.setItem(FurnaceSlots.index(FurnaceSlots.OUTPUT, lane), new ItemStack(Items.IRON_INGOT, 64));
         }
 
         var restored = newFurnace();
         load(server, restored, furnace.saveWithoutMetadata(server.registryAccess()));
-        assertEquals(6, restored.storageSlots());
+        assertEquals(7, restored.storageSlots(FurnaceSlots.INPUT));
         for (int slot = 0; slot < FurnaceSlots.COUNT; slot++) {
             assertTrue(ItemStack.matches(furnace.getItem(slot), restored.getItem(slot)), "slot " + slot);
         }
@@ -106,21 +111,40 @@ class TechUpgradeTest {
         }
         var iron = new ItemStack(ModItems.upgrade(Category.STORAGE, Tier.IRON).get());
         restored.setItem(UPGRADE_SLOT, iron);
-        assertEquals(6, restored.storageSlots());
-        for (int lane = 2; lane < FurnaceSlots.MAX_BANK_SIZE; lane++) {
+        assertEquals(7, restored.storageSlots(FurnaceSlots.INPUT));
+        for (int lane = 1; lane < FurnaceSlots.MAX_BANK_SIZE; lane++) {
             for (int group = FurnaceSlots.INPUT; group <= FurnaceSlots.OUTPUT; group++) {
-                assertEquals(64, restored.removeItem(FurnaceSlots.index(group, lane), 64).getCount());
+                int kept = group == FurnaceSlots.FUEL ? 1 : 3;
+                if (lane >= kept) restored.removeItem(FurnaceSlots.index(group, lane), 64);
             }
         }
         restored.setItem(UPGRADE_SLOT, iron);
-        assertEquals(2, restored.storageSlots());
-        assertArrayEquals(new int[]{0, 7}, restored.getSlotsForFace(Direction.UP));
-        assertArrayEquals(new int[]{1, 8}, restored.getSlotsForFace(Direction.NORTH));
-        assertArrayEquals(new int[]{2, 9}, restored.getSlotsForFace(Direction.DOWN));
+        assertEquals(3, restored.storageSlots(FurnaceSlots.INPUT));
+        assertArrayEquals(new int[]{0, 7, 10}, restored.getSlotsForFace(Direction.UP));
+        assertArrayEquals(new int[]{1}, restored.getSlotsForFace(Direction.NORTH));
+        assertArrayEquals(new int[]{2, 9, 12}, restored.getSlotsForFace(Direction.DOWN));
         assertFalse(restored.canTakeItemThroughFace(7, restored.getItem(7), Direction.DOWN));
         assertTrue(restored.canTakeItemThroughFace(9, restored.getItem(9), Direction.DOWN));
         assertEquals(64, restored.getItem(FurnaceSlots.index(FurnaceSlots.INPUT, 1)).getCount());
-        assertFalse(restored.canPlaceItem(FurnaceSlots.index(FurnaceSlots.INPUT, 2), new ItemStack(Items.RAW_IRON)));
+        assertFalse(restored.canPlaceItem(FurnaceSlots.index(FurnaceSlots.INPUT, 3), new ItemStack(Items.RAW_IRON)));
+    }
+
+    @Test
+    void keepsLegacyFuelFromClosedSlotsUntilItCanBeRecovered(MinecraftServer server) {
+        var furnace = newFurnace();
+        furnace.setItem(UPGRADE_SLOT, new ItemStack(ModItems.upgrade(Category.STORAGE, Tier.IRON).get()));
+        furnace.setItem(FurnaceSlots.index(FurnaceSlots.FUEL, 0), new ItemStack(Items.COAL, 64));
+        int closed = FurnaceSlots.index(FurnaceSlots.FUEL, 1);
+        furnace.setItem(closed, new ItemStack(Items.CHARCOAL, 37));
+        var saved = furnace.saveWithoutMetadata(server.registryAccess());
+        var migrated = newFurnace();
+        load(server, migrated, saved);
+        assertTrue(migrated.getItem(closed).isEmpty());
+        assertEquals(64, migrated.getItem(FurnaceSlots.FUEL).getCount());
+        var migratedTag = migrated.saveWithoutMetadata(server.registryAccess());
+        assertEquals(37, migratedTag.getListOrEmpty("FuelOverflow").getCompoundOrEmpty(0).getIntOr("count", 0));
+        load(server, migrated, migratedTag);
+        assertEquals(1, migrated.saveWithoutMetadata(server.registryAccess()).getListOrEmpty("FuelOverflow").size());
     }
 
     private static TechFurnaceEntity newFurnace() {

@@ -36,6 +36,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private final Level level;
     private final BlockPos pos;
     private int syncedCook;
+    private int activeFuelLane;
     private int syncedCookTotal = 200;
     private int syncedBurn;
     private int syncedBurnTotal;
@@ -102,7 +103,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             }
         }
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, INVENTORY_X + col * 18, HOTBAR_Y));
-        for (int i = 0; i < 10; i++) addDataSlot(dataSlot(i));
+        for (int i = 0; i < 11; i++) addDataSlot(dataSlot(i));
     }
 
     private Slot createProcessingSlot(int index, int x, int y) {
@@ -110,7 +111,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         int lane = FurnaceSlots.lane(index);
         return new Slot(furnace, index, x, y) {
             @Override public boolean isActive() {
-                return lane < storageSlots() && (group == FUEL || !isGenerating());
+                return lane < storageSlots(group) && (group == FUEL || !isGenerating());
             }
 
             @Override public boolean mayPickup(Player player) { return isActive(); }
@@ -131,16 +132,16 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         };
     }
 
-    public int storageSlots() { return FurnaceSlots.bankSize(furnace.getItem(UPGRADE_SLOT)); }
+    public int storageSlots(int group) { return FurnaceSlots.bankSize(furnace.getItem(UPGRADE_SLOT), group); }
 
     public boolean hasItemsInExpandedSlots() { return !FurnaceSlots.fitsUpgrade(furnace, ItemStack.EMPTY); }
 
     /** Change client positions while keeping every inventory and packet index stable. */
     public boolean updateProcessingSlotPositions() {
-        int size = storageSlots();
+        int inputSize = storageSlots(INPUT);
         boolean generating = isGenerating();
-        if (positionedBankSize == size && positionedForGeneration == generating) return false;
-        positionedBankSize = size;
+        if (positionedBankSize == inputSize && positionedForGeneration == generating) return false;
+        positionedBankSize = inputSize;
         positionedForGeneration = generating;
         for (int index = 0; index < SLOT_COUNT; index++) {
             int group = FurnaceSlots.group(index);
@@ -152,9 +153,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                 case FUEL -> generating ? GENERATOR_SLOT_Y : FUEL_Y;
                 default -> OUTPUT_Y;
             };
-            if (size > 1) {
-                x = bankSlotX(group, lane, size);
-                y = bankSlotY(lane);
+            if (inputSize > 1 && lane < storageSlots(group)) {
+                x = bankSlotX(group, lane, storageSlots(group));
+                y = bankSlotY(group, lane, storageSlots(group));
             }
             Slot current = getSlot(index);
             if (current.x != x || current.y != y) {
@@ -228,7 +229,8 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                         case 6 -> syncedEnergy & 0xffff;
                         case 7 -> syncedEnergy >>> 16;
                         case 8 -> syncedCapacity & 0xffff;
-                        default -> syncedCapacity >>> 16;
+                        case 9 -> syncedCapacity >>> 16;
+                        default -> activeFuelLane;
                     };
                 }
                 if (furnace instanceof TechFurnaceEntity entity) {
@@ -242,7 +244,8 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                         case 6 -> entity.energyHandler().getAmountAsInt() & 0xffff;
                         case 7 -> entity.energyHandler().getAmountAsInt() >>> 16;
                         case 8 -> entity.energyHandler().getCapacityAsInt() & 0xffff;
-                        default -> entity.energyHandler().getCapacityAsInt() >>> 16;
+                        case 9 -> entity.energyHandler().getCapacityAsInt() >>> 16;
+                        default -> entity.getActiveFuelLane();
                     };
                 }
                 return 0;
@@ -259,33 +262,27 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                     case 6 -> syncedEnergy = (syncedEnergy & 0xffff0000) | (value & 0xffff);
                     case 7 -> syncedEnergy = (syncedEnergy & 0xffff) | (value << 16);
                     case 8 -> syncedCapacity = (syncedCapacity & 0xffff0000) | (value & 0xffff);
-                    default -> syncedCapacity = (syncedCapacity & 0xffff) | (value << 16);
+                    case 9 -> syncedCapacity = (syncedCapacity & 0xffff) | (value << 16);
+                    default -> activeFuelLane = value;
                 }
             }
         };
     }
 
+    public int getActiveFuelLane() { return Math.min(activeFuelLane, storageSlots(FUEL) - 1); }
     public int getStoredEnergy() { return syncedEnergy; }
     public int getEnergyCapacity() { return syncedCapacity; }
     public int getEnergyPercent() {
         return syncedCapacity == 0 ? 0 : (int) Math.min(100, 100L * syncedEnergy / syncedCapacity);
     }
-    public int getCookProgress() { return syncedCookTotal <= 0 ? 0 : Math.min(24, syncedCook * 24 / syncedCookTotal); }
-    public int getBurnProgress() { return syncedBurnTotal <= 0 || syncedBurn <= 0 ? 0 : Math.min(14, (syncedBurn * 14 + syncedBurnTotal - 1) / syncedBurnTotal); }
+    public int getCookProgress() { return syncedCookTotal <= 0 ? 0 : (int) Math.min(24, syncedCook * 24L / syncedCookTotal); }
+    public int getBurnProgress() { return syncedBurnTotal <= 0 || syncedBurn <= 0 ? 0 : (int) Math.min(14, (syncedBurn * 14L + syncedBurnTotal - 1) / syncedBurnTotal); }
     public int getVisualColorIndex() { return syncedColor; }
     public int getCoreTier() { return syncedTier; }
     public BlockPos getBlockPos() { return pos; }
 
     public int getAccentColor() {
-        return switch (syncedColor) {
-            case 1 -> 0xFFE83E3E;
-            case 2 -> 0xFFE8EFF1;
-            case 3 -> 0xFFFFC844;
-            case 4 -> 0xFF43D878;
-            case 5 -> 0xFF42D8ED;
-            case 6 -> 0xFFAD704A;
-            default -> 0xFF000000;
-        };
+        return br.com.petrick.fornalhastech.block.TechFurnaceBlock.getTechnologyColor(syncedColor);
     }
 
     public void setVisualColorIndex(int color) {
@@ -293,9 +290,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     }
 
     private static boolean isCore(ItemStack stack) {
-        return stack.is(ModItems.CORE_BASE.get()) || stack.is(ModItems.CORE_IRON.get())
-                || stack.is(ModItems.CORE_GOLD.get()) || stack.is(ModItems.CORE_EMERALD.get())
-                || stack.is(ModItems.CORE_DIAMOND.get()) || stack.is(ModItems.CORE_NETHERITE.get());
+        return TechFurnaceEntity.coreTier(stack) > 0;
     }
 
     private static boolean isModule(ItemStack stack) {
@@ -358,7 +353,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
     private void moveToBank(ItemStack stack, int group) {
         // Fill matching slots across the entire bank before claiming empty ones.
         for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
-            for (int lane = 0; lane < storageSlots() && !stack.isEmpty(); lane++) {
+            for (int lane = 0; lane < storageSlots(group) && !stack.isEmpty(); lane++) {
                 int index = FurnaceSlots.index(group, lane);
                 Slot slot = getSlot(index);
                 if (slot.hasItem() == (pass == 0) && slot.mayPlace(stack)) {

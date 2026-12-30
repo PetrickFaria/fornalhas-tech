@@ -1,16 +1,17 @@
 # Aprimoradores Tech e Energia Redstônica
 
-Fornalhas Tech 1.0.63 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
+Fornalhas Tech 1.0.64 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
 
 ## Níveis
 
-| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador | Geração por tick | Slots por grupo |
+| Material | Economia de combustível | Chance de lingote adicional | Capacidade do gerador | Geração por tick | Entrada / combustível / saída |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ferro | 10% | 10% | 25.000 ER | 25 ER | 2 |
-| Ouro | 15% | 15% | 50.000 ER | 50 ER | 3 |
-| Esmeralda | 20% | 20% | 75.000 ER | 75 ER | 4 |
-| Diamante | 25% | 25% | 100.000 ER | 100 ER | 5 |
-| Netherita | 50% | 50% | 150.000 ER | 150 ER | 6 |
+| Cobre | 5% | 5% | 12.500 ER | 12,5 ER em média | 2 / 1 / 2 |
+| Ferro | 10% | 10% | 25.000 ER | 25 ER | 3 / 1 / 3 |
+| Ouro | 15% | 15% | 50.000 ER | 50 ER | 4 / 2 / 4 |
+| Esmeralda | 20% | 20% | 75.000 ER | 75 ER | 5 / 2 / 5 |
+| Diamante | 25% | 25% | 100.000 ER | 100 ER | 6 / 3 / 6 |
+| Netherita | 50% | 50% | 150.000 ER | 150 ER | 7 / 3 / 7 |
 
 Equipe um aprimorador de cada vez no slot **Aprimorador**. A eficiência de combustível desconta o custo de cada unidade de trabalho sem interferir no tempo da receita ou no multiplicador do núcleo. Ela se aplica aos três modos de processamento e usa o tempo de queima informado pelo combustível para o modo em questão.
 
@@ -18,41 +19,34 @@ A eficiência mineral faz um sorteio por item consumido em receitas cujas entrad
 
 ## Receitas de fabricação
 
-Cada combinação de categoria e nível produz um aprimorador. A fabricação ocorre em uma bancada 3×3.
+Cada combinação de categoria e nível produz um aprimorador.
 
-| Categoria | Centro da receita de Ferro |
+| Categoria | Centro da receita de Cobre |
 | --- | --- |
 | Eficiência de Combustível | Carvão |
 | Eficiência Mineral | Ferro bruto |
 | Geração Energética | Bloco de redstone |
 | Armazenamento | Baú |
 
-**Ferro** usa quatro pepitas de ferro (`n`) nos cantos, quatro pós de redstone (`R`) nas bordas e o ingrediente da categoria (`C`) no centro.
+**Cobre** usa redstone nos cantos, lingotes de cobre nas bordas e o ingrediente da categoria no centro.
+
+**Ferro, Ouro, Esmeralda e Diamante** usam quatro lingotes de ferro nos cantos (`L`), quatro unidades do material do novo nível nas bordas (`M`) e o aprimorador anterior da mesma categoria no centro (`A`). No aprimorador de Ferro, o material do novo nível também é lingote de ferro.
 
 ```text
-n R n
-R C R
-n R n
+L M L
+M A M
+L M L
 ```
 
-**Ouro, Esmeralda, Diamante e Netherita** usam sete pepitas de ferro (`n`), uma unidade do material do novo nível (`M`) e o aprimorador anterior da mesma categoria (`P`).
+**Netherita** usa exclusivamente a bancada de ferraria, com o molde de melhoria de netherita, o aprimorador de Diamante da mesma categoria e um lingote de netherita.
 
-```text
-n M n
-n P n
-n n n
-```
+## Núcleos Tech
 
-| Nível fabricado | Material no topo | Aprimorador no centro |
-| --- | --- | --- |
-| Ouro | Barra de ouro | Ferro |
-| Esmeralda | Esmeralda | Ouro |
-| Diamante | Diamante | Esmeralda |
-| Netherita | Barra de netherita | Diamante |
+A progressão é Base → Cobre → Ferro → Ouro → Esmeralda → Diamante → Netherita. Do Cobre ao Diamante, a bancada usa sete lingotes de ferro, um bloco do material no topo e o núcleo anterior no centro. O Núcleo de Netherita usa o molde de melhoria de netherita, o Núcleo de Diamante e um lingote de netherita na bancada de ferraria.
 
 ## Armazenamento de itens
 
-O aprimorador amplia os três grupos, de dois slots de cada tipo no Ferro a seis de cada tipo na Netherita. A fornalha continua processando uma receita por vez, alterna as entradas válidas e deposita o resultado primeiro em pilhas compatíveis. Esvazie os slots que seriam fechados antes de reduzir a capacidade.
+O aprimorador amplia a entrada e a saída para dois a sete slots e o combustível para um a três slots. Ao atualizar um mundo, o combustível dos slots fechados fica guardado na fornalha até haver espaço para recolocá-lo. Quebrar a fornalha também devolve os itens guardados. A fornalha continua processando uma receita por vez, alterna as entradas válidas e deposita o resultado primeiro em pilhas compatíveis. Esvazie os slots que seriam fechados antes de reduzir a capacidade.
 
 Funis acessam as entradas pelo topo, os combustíveis pelas laterais e as saídas pela base. A base também permite retirar baldes dos slots de combustível.
 

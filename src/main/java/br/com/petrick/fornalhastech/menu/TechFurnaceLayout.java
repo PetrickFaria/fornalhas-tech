@@ -16,29 +16,37 @@ public final class TechFurnaceLayout {
     public static final int INVENTORY_X = 44, INVENTORY_Y = 142, HOTBAR_Y = 200;
     public static final int INVENTORY_TITLE_Y = 130;
     public static final int FIRE_X = 93, FIRE_Y = 82, ARROW_X = 116, ARROW_Y = 80;
-    public static final int BANK_LABEL_Y = 59, BANK_SLOT_Y = 69, SLOT_STEP = 18;
-    public static final int BANK_FIRE_X = 80, BANK_ARROW_X = 149;
-
-    public static int bankCenterX(int group) {
-        return switch (group) {
-            case FurnaceSlots.FUEL -> 50;
-            case FurnaceSlots.INPUT -> WIDTH / 2;
-            default -> 198;
-        };
-    }
+    public static final int BANK_LABEL_Y = 59, SLOT_STEP = 18;
+    public static final int BANK_INPUT_CENTER = 76, BANK_OUTPUT_CENTER = 203;
+    public static final int BANK_ARROW_X = 145, BANK_ARROW_Y = 87, BANK_FIRE_Y = 88;
+    private static final int[][] OUTPUT_ROWS = {
+        {}, {1}, {2}, {3}, {2, 2}, {1, 3, 1}, {3, 3}, {2, 3, 2}
+    };
 
     public static int bankSlotX(int group, int lane, int size) {
-        int center = bankCenterX(group) - 8;
-        if (lane == size - 1 && (size & 1) == 1) return center;
-        return center + (lane % 2 * SLOT_STEP) - SLOT_STEP / 2;
+        if (group == FurnaceSlots.INPUT) return centeredSlot(BANK_INPUT_CENTER, lane, size, SLOT_STEP);
+        if (group == FurnaceSlots.FUEL) return centeredSlot(BANK_INPUT_CENTER, lane, size, 37);
+        for (int rowSize : OUTPUT_ROWS[size]) {
+            if (lane < rowSize) return centeredSlot(BANK_OUTPUT_CENTER, lane, rowSize, SLOT_STEP);
+            lane -= rowSize;
+        }
+        throw new IndexOutOfBoundsException();
     }
 
-    public static int bankSlotY(int lane) {
-        return BANK_SLOT_Y + lane / 2 * SLOT_STEP;
+    public static int bankSlotY(int group, int lane, int size) {
+        if (group == FurnaceSlots.INPUT) return 69;
+        if (group == FurnaceSlots.FUEL) return 105;
+        int first = BANK_ARROW_Y - (OUTPUT_ROWS[size].length - 1) * SLOT_STEP / 2;
+        for (int rowSize : OUTPUT_ROWS[size]) {
+            if (lane < rowSize) return first;
+            lane -= rowSize;
+            first += SLOT_STEP;
+        }
+        throw new IndexOutOfBoundsException();
     }
 
-    public static int bankCenterY(int size) {
-        return BANK_SLOT_Y + ((size + 1) / 2 - 1) * SLOT_STEP / 2 + 8;
+    private static int centeredSlot(int center, int lane, int size, int spacing) {
+        return center - 8 + (2 * lane - size + 1) * spacing / 2;
     }
 
     public static final int BUTTON_X = 227, BUTTON_Y = 5;

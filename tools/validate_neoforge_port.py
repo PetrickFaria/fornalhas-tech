@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.63" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.64" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -486,7 +486,7 @@ for facing in ("north", "east", "south", "west"):
             for cooking in ("false", "true"):
                 key = f"facing={facing},lit={lit},core={core},cooking={cooking},mode=0,visual_color=0"
                 assert blockstates[key]["model"] == "fornalhastech:block/tech_furnace_base_neutral"
-                for color in range(1, 7):
+                for color in range(1, 8):
                     key = f"facing={facing},lit={lit},core={core},cooking={cooking},mode=0,visual_color={color}"
                     assert blockstates[key]["model"] == "fornalhastech:block/tech_furnace_base_animated"
 
@@ -535,8 +535,10 @@ assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
         < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
 
-assert pixels["BANK_LABEL_Y"] + 8 < pixels["BANK_SLOT_Y"]
-assert pixels["BANK_SLOT_Y"] + 2 * pixels["SLOT_STEP"] + 17 <= 123
+assert pixels["BANK_LABEL_Y"] + 8 < pixels["BANK_ARROW_Y"] - pixels["SLOT_STEP"]
+assert pixels["BANK_ARROW_Y"] + pixels["SLOT_STEP"] + 17 <= 123
+assert pixels["BANK_INPUT_CENTER"] + 3 * pixels["SLOT_STEP"] + 9 < pixels["BANK_ARROW_X"]
+assert pixels["BANK_ARROW_X"] + 24 < pixels["BANK_OUTPUT_CENTER"] - pixels["SLOT_STEP"] - 9
 
 # Only held display contexts opt into the 3D model.
 hands = {"firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand"}
@@ -550,6 +552,8 @@ core_sprites = {
     "diamond": "225d5e64037dfaae5bcac8ff76c040bc315b94b2717d2b9fe0dc6e9ca6d2f21e",
     "netherite": "31ca68d1febf5ea02d03f23266b69d24bf9dbe2ec59a085ddcc5479e6dc26f6b",
 }
+core_sprites["copper"] = "ebd58baab385282e08be1928abe0157fe40cdda8d1df3c9543825658910a5394"
+assert core_sprites["copper"] != core_sprites["base"]
 for tier, digest in core_sprites.items():
     name = f"core_{tier}"
     assert sha(item_textures / f"{name}.png") == digest
@@ -651,7 +655,7 @@ assert len({generator_frame[index] for index in grille}) == 2
 
 center_bounds = {"fuel": (7, 7, 25, 25), "mineral": (7, 8, 25, 24), "generator": (4, 4, 28, 28),
                  "storage": (7, 7, 25, 25)}
-tints = {"iron": 0xF2F3F6, "gold": 0xFFCC53, "emerald": 0x5BD481, "diamond": 0x66DEEE, "netherite": 0x82746D}
+tints = {"copper": 0xE59B70, "iron": 0xF2F3F6, "gold": 0xFFCC53, "emerald": 0x5BD481, "diamond": 0x66DEEE, "netherite": 0x82746D}
 for category, bounds in center_bounds.items():
     size, center = rgba_png(item_textures / f"upgrade_center_{category}.png")
     assert size == (32, 32) and all(alpha in (0, 255) for _, _, _, alpha in center)

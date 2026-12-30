@@ -9,7 +9,7 @@ public final class GeneratorConfig {
     public static final int ENERGY_PER_FUEL_TICK = 10;
     public static final int TICKS_TO_FULL = 1_000;
     public static final int TRANSFER_PER_TICK = 100;
-    private static final int[] DEFAULT_CAPACITY = {25_000, 50_000, 75_000, 100_000, 150_000};
+    private static final int[] DEFAULT_CAPACITY = {12_500, 25_000, 50_000, 75_000, 100_000, 150_000};
     private static final EnumMap<Tier, ModConfigSpec.IntValue> CAPACITY = new EnumMap<>(Tier.class);
     public static final ModConfigSpec SPEC;
 

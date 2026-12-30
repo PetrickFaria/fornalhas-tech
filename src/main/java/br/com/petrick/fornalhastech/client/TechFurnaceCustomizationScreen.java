@@ -1,6 +1,7 @@
 package br.com.petrick.fornalhastech.client;
 
 import br.com.petrick.fornalhastech.FornalhasTech;
+import br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity;
 import br.com.petrick.fornalhastech.menu.TechFurnaceMenu;
 import br.com.petrick.fornalhastech.network.SetVisualColorPacket;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,6 +20,7 @@ public class TechFurnaceCustomizationScreen extends Screen {
     private int left,top;
     // 75% of the main screen's 14x14 button, rounded to an integer pixel size.
     private static final int RETURN_X=157, RETURN_Y=7, RETURN_WIDTH=11, RETURN_HEIGHT=11;
+    private static final int[] SWATCHES = {0, 1, TechFurnaceEntity.COPPER_COLOR, 2, 3, 4, 5, 6};
     private boolean returning;
     private int returnTicks;
     public TechFurnaceCustomizationScreen(TechFurnaceMenu menu){super(Component.translatable("container.fornalhastech.customization"));this.menu=menu;}
@@ -26,7 +28,19 @@ public class TechFurnaceCustomizationScreen extends Screen {
     @Override public void render(GuiGraphics graphics,int mx,int my,float delta){
         graphics.blit(RenderPipelines.GUI_TEXTURED, TEX, left, top, 0, 0, 176, 89, 176, 89);
         int tier=menu.getCoreTier();
-        for(int i=0;i<7;i++)if(i>tier)graphics.fill(left+12+i*23,top+41,left+30+i*23,top+59,0xFF393939);
+        graphics.fill(left+10,top+39,left+169,top+61,0xFFC6C6C6);
+        for (int i = 0; i < SWATCHES.length; i++) {
+            int color = SWATCHES[i];
+            int x = swatchX(i);
+            if (color == TechFurnaceEntity.COPPER_COLOR) {
+                neutralFrame(graphics, x, top+41, 18, 18);
+                graphics.fill(x+1, top+42, x+17, top+58, TechFurnaceScreen.COLORS[color]);
+            } else {
+                graphics.blit(RenderPipelines.GUI_TEXTURED, TEX, x, top+41, 12+color*23, 41, 18, 18, 176, 89);
+            }
+            if (!TechFurnaceEntity.canUseColor(tier, color)) graphics.fill(x, top+41, x+18, top+59, 0xFF393939);
+            if (color == menu.getVisualColorIndex()) frame(graphics,x,top+41,18,18,TechFurnaceScreen.COLORS[color]);
+        }
         super.render(graphics,mx,my,delta);
         // Cover the old bitmap arrow and draw the same P control as the main GUI.
         graphics.fill(left+154,top+6,left+170,top+20,0xFFC6C6C6);
@@ -36,13 +50,25 @@ public class TechFurnaceCustomizationScreen extends Screen {
         graphics.pose().scale(0.75F, 0.75F);
         graphics.drawString(font,"P",-font.width("P")/2,-font.lineHeight/2,0xFF17191B,false);
         graphics.pose().popMatrix();
-        int selected=Math.max(0,Math.min(6,menu.getVisualColorIndex()));
-        frame(graphics,left+12+selected*23,top+41,18,18,TechFurnaceScreen.COLORS[selected]);
         Component title=Component.translatable("container.fornalhastech.customization");
         graphics.drawString(font,title,left+(176-font.width(title))/2,top+8,0xFF111111,false);
         if(mx>=left+RETURN_X&&mx<left+RETURN_X+RETURN_WIDTH&&my>=top+RETURN_Y&&my<top+RETURN_Y+RETURN_HEIGHT)graphics.setTooltipForNextFrame(Component.literal("Voltar"),mx,my);
-        else for(int i=0;i<7;i++)if(mx>=left+12+i*23&&mx<left+30+i*23&&my>=top+41&&my<top+59){graphics.setTooltipForNextFrame(Component.literal(i>tier?"Bloqueada":"Selecionar cor"),mx,my);break;}
+        else {
+            int color = hoveredColor(mx, my);
+            if (color >= 0) graphics.setTooltipForNextFrame(Component.literal(
+                    TechFurnaceEntity.canUseColor(tier, color) ? "Selecionar cor" : "Bloqueada"), mx, my);
+        }
     }
+    private int swatchX(int position) { return left + 9 + position * 20; }
+
+    private int hoveredColor(double x, double y) {
+        if (y < top+41 || y >= top+59) return -1;
+        for (int i = 0; i < SWATCHES.length; i++) {
+            if (x >= swatchX(i) && x < swatchX(i)+18) return SWATCHES[i];
+        }
+        return -1;
+    }
+
     private void frame(GuiGraphics graphics,int x,int y,int w,int h,int color){
         graphics.fill(x,y,x+w,y+1,color);
         graphics.fill(x,y+h-1,x+w,y+h,color);
@@ -65,7 +91,14 @@ public class TechFurnaceCustomizationScreen extends Screen {
         if(event.button()!=0)return super.mouseClicked(event,doubleClick);
         double x = event.x(), y = event.y();
         if(x>=left+RETURN_X&&x<left+RETURN_X+RETURN_WIDTH&&y>=top+RETURN_Y&&y<top+RETURN_Y+RETURN_HEIGHT){returnToMain();return true;}
-        int tier=menu.getCoreTier();for(int i=0;i<7;i++)if(x>=left+12+i*23&&x<left+30+i*23&&y>=top+41&&y<top+59){if(i<=tier && !returning){returning=true;ClientPacketDistributor.sendToServer(new SetVisualColorPacket(menu.getBlockPos(),i));}return true;}
+        int color = hoveredColor(x, y);
+        if (color >= 0) {
+            if (TechFurnaceEntity.canUseColor(menu.getCoreTier(), color) && !returning) {
+                returning = true;
+                ClientPacketDistributor.sendToServer(new SetVisualColorPacket(menu.getBlockPos(), color));
+            }
+            return true;
+        }
         return super.mouseClicked(event,doubleClick);
     }
     private void returnToMain(){

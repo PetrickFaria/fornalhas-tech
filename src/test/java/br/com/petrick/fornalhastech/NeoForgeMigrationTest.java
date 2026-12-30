@@ -18,6 +18,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.SmithingRecipeInput;
+import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
@@ -42,15 +44,16 @@ class NeoForgeMigrationTest {
     }
 
     @Test
-    void craftsAllSixCoreTiers(MinecraftServer server) {
+    void craftsAllSevenCoreTiers(MinecraftServer server) {
         Item iron = Items.IRON_INGOT, dust = Items.REDSTONE;
         Item base = ModItems.CORE_BASE.get();
         assertCrafts(server, "core_base", base, iron, dust, iron, dust, Items.REDSTONE_BLOCK, dust, iron, dust, iron);
-        assertUpgrade(server, "core_iron", ModItems.CORE_IRON.get(), base, Items.IRON_BLOCK);
+        assertUpgrade(server, "core_copper", ModItems.CORE_COPPER.get(), base, Items.COPPER_BLOCK);
+        assertUpgrade(server, "core_iron", ModItems.CORE_IRON.get(), ModItems.CORE_COPPER.get(), Items.IRON_BLOCK);
         assertUpgrade(server, "core_gold", ModItems.CORE_GOLD.get(), ModItems.CORE_IRON.get(), Items.GOLD_BLOCK);
         assertUpgrade(server, "core_emerald", ModItems.CORE_EMERALD.get(), ModItems.CORE_GOLD.get(), Items.EMERALD_BLOCK);
         assertUpgrade(server, "core_diamond", ModItems.CORE_DIAMOND.get(), ModItems.CORE_EMERALD.get(), Items.DIAMOND_BLOCK);
-        assertUpgrade(server, "core_netherite", ModItems.CORE_NETHERITE.get(), ModItems.CORE_DIAMOND.get(), Items.NETHERITE_INGOT);
+        assertSmithing(server, "core_netherite", ModItems.CORE_NETHERITE.get(), ModItems.CORE_DIAMOND.get());
     }
 
     @Test
@@ -169,21 +172,40 @@ class NeoForgeMigrationTest {
     }
 
     @Test
-    void craftsAllTwentyUpgrades(MinecraftServer server) {
-        Item nugget = Items.IRON_NUGGET, dust = Items.REDSTONE;
+    void craftsAllTwentyFourUpgrades(MinecraftServer server) {
+        Item copper = Items.COPPER_INGOT, iron = Items.IRON_INGOT, dust = Items.REDSTONE;
         Item[] centers = {Items.COAL, Items.RAW_IRON, Items.REDSTONE_BLOCK, Items.CHEST};
-        Item[] materials = {Items.GOLD_INGOT, Items.EMERALD, Items.DIAMOND, Items.NETHERITE_INGOT};
+        Item[] materials = {iron, Items.GOLD_INGOT, Items.EMERALD, Items.DIAMOND};
         for (Category category : Category.values()) {
-            Item previous = ModItems.upgrade(category, Tier.IRON).get();
+            Item previous = ModItems.upgrade(category, Tier.COPPER).get();
             String prefix = "upgrade_" + category.id() + "_";
-            assertCrafts(server, prefix + "iron", previous, nugget, dust, nugget, dust,
-                    centers[category.ordinal()], dust, nugget, dust, nugget);
-            for (Tier tier : Arrays.copyOfRange(Tier.values(), 1, 5)) {
+            assertChangedCraft(server, prefix + "copper", previous, dust, copper, dust, copper,
+                    centers[category.ordinal()], copper, dust, copper, dust);
+            for (Tier tier : Arrays.copyOfRange(Tier.values(), 1, Tier.NETHERITE.ordinal())) {
                 Item result = ModItems.upgrade(category, tier).get();
-                assertUpgrade(server, prefix + tier.id(), result, previous, materials[tier.ordinal() - 1]);
+                Item material = materials[tier.ordinal() - 1];
+                assertChangedCraft(server, prefix + tier.id(), result, iron, material, iron,
+                        material, previous, material, iron, material, iron);
                 previous = result;
             }
+            assertSmithing(server, prefix + "netherite", ModItems.upgrade(category, Tier.NETHERITE).get(), previous);
         }
+    }
+
+    @Test
+    void copperDoesNotRenumberPreviouslySavedColors() {
+        var furnace = newFurnace();
+        furnace.setItem(3, new ItemStack(ModItems.CORE_COPPER.get()));
+        assertEquals(7, furnace.getVisualColorIndex());
+        furnace.setVisualColorIndex(2);
+        assertEquals(7, furnace.getVisualColorIndex());
+        furnace.setVisualColorIndex(1);
+        assertEquals(1, furnace.getVisualColorIndex());
+        furnace.setVisualColorIndex(7);
+        furnace.setItem(3, new ItemStack(ModItems.CORE_IRON.get()));
+        assertEquals(7, furnace.getVisualColorIndex());
+        furnace.setItem(3, new ItemStack(ModItems.CORE_BASE.get()));
+        assertEquals(1, furnace.getVisualColorIndex());
     }
 
     private static TechFurnaceEntity newFurnace() {
@@ -191,8 +213,35 @@ class NeoForgeMigrationTest {
     }
 
     private static void assertUpgrade(MinecraftServer server, String id, Item result, Item previous, Item material) {
-        Item nugget = Items.IRON_NUGGET;
-        assertCrafts(server, id, result, nugget, material, nugget, nugget, previous, nugget, nugget, nugget, nugget);
+        Item iron = Items.IRON_INGOT;
+        assertChangedCraft(server, id, result, iron, material, iron, iron, previous, iron, iron, iron, iron);
+    }
+
+    private static void assertChangedCraft(MinecraftServer server, String id, Item result, Item... grid) {
+        assertCrafts(server, id, result, grid);
+        assertRecipeUnlock(server, id);
+    }
+
+    private static void assertRecipeUnlock(MinecraftServer server, String id) {
+        var advancement = server.getAdvancements().get(Identifier.fromNamespaceAndPath(FornalhasTech.MODID, "recipes/" + id));
+        assertNotNull(advancement, id);
+        assertTrue(advancement.value().rewards().recipes().contains(
+                ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(FornalhasTech.MODID, id))), id);
+    }
+
+    private static void assertSmithing(MinecraftServer server, String id, Item result, Item base) {
+        var key = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(FornalhasTech.MODID, id));
+        var recipe = assertInstanceOf(SmithingTransformRecipe.class, server.getRecipeManager().byKey(key).orElseThrow().value());
+        var template = new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+        var addition = new ItemStack(Items.NETHERITE_INGOT);
+        var input = new SmithingRecipeInput(template, new ItemStack(base), addition);
+        assertTrue(recipe.matches(input, null), id);
+        assertFalse(recipe.matches(new SmithingRecipeInput(ItemStack.EMPTY, new ItemStack(base), addition), null), id);
+        assertFalse(recipe.matches(new SmithingRecipeInput(template, new ItemStack(Items.DIAMOND), addition), null), id);
+        var output = recipe.assemble(input, server.registryAccess());
+        assertTrue(output.is(result), id);
+        assertEquals(1, output.getCount(), id);
+        assertRecipeUnlock(server, id);
     }
 
     private static void assertCrafts(MinecraftServer server, String id, Item result, Item... grid) {

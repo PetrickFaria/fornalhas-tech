@@ -33,6 +33,7 @@ final class EnergyFlowContrast {
             case 4 -> 36;
             case 5 -> 46;
             case 6 -> 92;
+            case 7 -> 60;
             default -> 0;
         };
     }

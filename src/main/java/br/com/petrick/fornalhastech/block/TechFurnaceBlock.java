@@ -37,7 +37,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  public static final BooleanProperty CORE=BooleanProperty.create("core");
  public static final BooleanProperty COOKING=BooleanProperty.create("cooking");
  public static final IntegerProperty MODE=IntegerProperty.create("mode",0,2);
- public static final IntegerProperty VISUAL_COLOR=IntegerProperty.create("visual_color",0,6);
+ public static final IntegerProperty VISUAL_COLOR=IntegerProperty.create("visual_color",0,TechFurnaceEntity.COPPER_COLOR);
  public static final float CASING_INSET = 0.75F;
  public static final float CORNER_INSET = 0.40625F;
  public static final float CORNER_SIZE = 3.54375F;
@@ -81,6 +81,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
    case 4 -> 0xFF43D878;
    case 5 -> 0xFF42D8ED;
    case 6 -> 0xFFAD704A;
+   case 7 -> 0xFFE9864C;
    default -> 0xFF000000;
   };
  }

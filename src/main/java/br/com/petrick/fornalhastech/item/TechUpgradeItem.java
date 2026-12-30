@@ -21,7 +21,7 @@ public final class TechUpgradeItem extends Item {
     }
 
     public enum Tier {
-        IRON(10), GOLD(15), EMERALD(20), DIAMOND(25), NETHERITE(50);
+        COPPER(5), IRON(10), GOLD(15), EMERALD(20), DIAMOND(25), NETHERITE(50);
 
         private final int percent;
 
@@ -59,6 +59,10 @@ public final class TechUpgradeItem extends Item {
         return category == Category.STORAGE ? tier.ordinal() + 2 : 1;
     }
 
+    public int fuelSlots() {
+        return Math.max(1, storageSlots() / 2);
+    }
+
     public static TechUpgradeItem of(ItemStack stack) {
         return stack.getItem() instanceof TechUpgradeItem upgrade ? upgrade : null;
     }
@@ -66,11 +70,10 @@ public final class TechUpgradeItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
             Consumer<Component> lines, TooltipFlag flag) {
-        lines.accept(Component.translatable("tooltip.fornalhastech.upgrade." + category.id(),
-                switch (category) {
-                    case GENERATOR -> capacity();
-                    case STORAGE -> storageSlots();
-                    default -> percent();
-                }).withStyle(ChatFormatting.GRAY));
+        String key = "tooltip.fornalhastech.upgrade." + category.id();
+        var info = category == Category.STORAGE
+                ? Component.translatable(key, storageSlots(), fuelSlots(), storageSlots())
+                : Component.translatable(key, category == Category.GENERATOR ? capacity() : percent());
+        lines.accept(info.withStyle(ChatFormatting.GRAY));
     }
 }

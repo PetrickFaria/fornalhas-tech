@@ -19,7 +19,7 @@
   "item.fornalhastech.upgrade_storage_emerald": "Emerald Storage Upgrade",
   "item.fornalhastech.upgrade_storage_diamond": "Diamond Storage Upgrade",
   "item.fornalhastech.upgrade_storage_netherite": "Netherite Storage Upgrade",
-  "tooltip.fornalhastech.upgrade.storage": "%s slots in each furnace group.",
+  "tooltip.fornalhastech.upgrade.storage": "Input: %s · Fuel: %s · Output: %s",
   "container.fornalhastech.storage.fuel": "Fuel",
   "container.fornalhastech.storage.input": "Input",
   "container.fornalhastech.storage.output": "Output",
@@ -28,5 +28,11 @@
   "tooltip.fornalhastech.upgrade.mineral": "%s%% chance of an extra ingot from raw ore.",
   "tooltip.fornalhastech.upgrade.generator": "Enables generator mode. Capacity: %s FE.",
   "container.fornalhastech.generator": "Redstone Energy Generator",
-  "container.fornalhastech.generator.energy": "%s / %s ER"
+  "container.fornalhastech.generator.energy": "%s / %s ER",
+  "item.fornalhastech.upgrade_fuel_copper": "Copper Fuel Efficiency Upgrade",
+  "item.fornalhastech.upgrade_mineral_copper": "Copper Mineral Efficiency Upgrade",
+  "item.fornalhastech.upgrade_generator_copper": "Copper Power Generation Upgrade",
+  "item.fornalhastech.upgrade_storage_copper": "Copper Storage Upgrade",
+  "item.fornalhastech.core_copper": "Tech Core (Copper)",
+  "container.fornalhastech.tech_furnace.core_copper": "Tech Furnace (Copper)"
 }

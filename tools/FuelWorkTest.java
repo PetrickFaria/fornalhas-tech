@@ -26,6 +26,21 @@ public class FuelWorkTest {
             check(charged==fuel,"Fuel lost");
             check(recipes==fuel/200 && progress==fuel%200,"Output yield changed");
         }
+        int copperSpeed = 5;
+        for (int nativeDuration : new int[]{100, 200, 201}) {
+            long total = FuelWork.halfTicks(nativeDuration);
+            long progress = 0;
+            int ticks = 0;
+            int spent = 0;
+            while (progress < total) {
+                int step = FuelWork.step(copperSpeed, progress, total);
+                progress += step;
+                spent += step * 95;
+                ticks++;
+            }
+            check(ticks == (total + 4) / 5, "Copper speed must be exactly 2.5x");
+            check(spent == total * 95, "Five percent fuel savings must preserve half-tick precision");
+        }
         int remaining=1600, progress=0, charged=0;
         // Repeated core swaps, and a save/reload represented by unchanged native integer units.
         for(int i=0;i<10000 && remaining>0;i++) {

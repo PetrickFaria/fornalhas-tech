@@ -12,7 +12,8 @@ RESOURCES = Path(__file__).resolve().parents[1] / "src/main/resources"
 ASSETS = RESOURCES / "assets/fornalhastech"
 TEXTURES = ASSETS / "textures"
 TIERS = {
-    "iron": ("Ferro", "Iron", None, 0xF2F3F6),
+    "copper": ("Cobre", "Copper", "copper_ingot", 0xE59B70),
+    "iron": ("Ferro", "Iron", "iron_ingot", 0xF2F3F6),
     "gold": ("Ouro", "Gold", "gold_ingot", 0xFFCC53),
     "emerald": ("Esmeralda", "Emerald", "emerald", 0x5BD481),
     "diamond": ("Diamante", "Diamond", "diamond", 0x66DEEE),
@@ -143,7 +144,7 @@ def build_sprites(client_jar):
 
 
 def build_sheet(destination, frames, contents):
-    sheet = Image.new("RGB", (1120, 153 + 181 * len(contents)), "#172129")
+    sheet = Image.new("RGB", (173 + len(TIERS) * 191, 153 + 181 * len(contents)), "#172129")
     draw = ImageDraw.Draw(sheet)
     heading = ImageFont.truetype("DejaVuSans-Bold.ttf", 27)
     label = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
@@ -177,30 +178,84 @@ def build_sheet(destination, frames, contents):
     sheet.save(destination, optimize=True)
 
 
+DATA = RESOURCES / "data/fornalhastech"
+
+
+def unlock_recipe(identifier, ingredient):
+    qualified = f"fornalhastech:{identifier}"
+    path = DATA / "advancement/recipes" / f"{identifier}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, {
+        "parent": "minecraft:recipes/root",
+        "criteria": {
+            "has_ingredient": {
+                "trigger": "minecraft:inventory_changed", "conditions": {"items": [{"items": ingredient}]},
+            },
+            "has_recipe": {
+                "trigger": "minecraft:recipe_unlocked", "conditions": {"recipe": qualified},
+            },
+        },
+        "requirements": [["has_ingredient", "has_recipe"]],
+        "rewards": {"recipes": [qualified]},
+    })
+
+
+def write_shaped(identifier, pattern, key, unlock_ingredient):
+    write_json(DATA / "recipe" / f"{identifier}.json", {
+        "type": "minecraft:crafting_shaped", "category": "misc", "pattern": pattern,
+        "key": key, "result": {"id": f"fornalhastech:{identifier}", "count": 1},
+    })
+    unlock_recipe(identifier, unlock_ingredient)
+
+
+def write_smithing(identifier, previous):
+    base = f"fornalhastech:{previous}"
+    write_json(DATA / "recipe" / f"{identifier}.json", {
+        "type": "minecraft:smithing_transform",
+        "template": "minecraft:netherite_upgrade_smithing_template",
+        "base": base, "addition": "minecraft:netherite_ingot",
+        "result": {"id": f"fornalhastech:{identifier}"},
+    })
+    unlock_recipe(identifier, base)
+
+
+def build_core_recipes():
+    previous = "core_base"
+    for tier in ("copper", "iron", "gold", "emerald", "diamond"):
+        identifier = f"core_{tier}"
+        write_shaped(identifier, ["LML", "LAL", "LLL"], {
+            "L": "minecraft:iron_ingot", "M": f"minecraft:{tier}_block", "A": f"fornalhastech:{previous}",
+        }, f"fornalhastech:{previous}")
+        previous = identifier
+    write_smithing("core_netherite", previous)
+
+
 def build_items():
     lang_dir = ASSETS / "lang"
     pt = json.loads((lang_dir / "pt_br.json").read_text())
-    en = {}
+    en = json.loads((lang_dir / "en_us.json").read_text())
     for category, (pt_name, en_name, ingredient) in CATEGORIES.items():
         previous = None
         for tier, (pt_tier, en_tier, material, _) in TIERS.items():
             identifier = f"upgrade_{category}_{tier}"
             pt[f"item.fornalhastech.{identifier}"] = f"Aprimorador de {pt_name} ({pt_tier})"
             en[f"item.fornalhastech.{identifier}"] = f"{en_tier} {en_name} Upgrade"
-            key = {"n": "minecraft:iron_nugget"}
-            if previous is None:
-                pattern = ["nRn", "RCR", "nRn"]
-                key.update({"R": "minecraft:redstone", "C": f"minecraft:{ingredient}"})
+            if tier == "copper":
+                write_shaped(identifier, ["RCR", "CIC", "RCR"], {
+                    "R": "minecraft:redstone", "C": "minecraft:copper_ingot", "I": f"minecraft:{ingredient}",
+                }, f"minecraft:{ingredient}")
+            elif tier == "netherite":
+                write_smithing(identifier, previous)
             else:
-                pattern = ["nMn", "nPn", "nnn"]
-                key.update({"M": f"minecraft:{material}", "P": f"fornalhastech:{previous}"})
-            write_json(RESOURCES / "data/fornalhastech/recipe" / f"{identifier}.json",
-                       {"type": "minecraft:crafting_shaped", "category": "misc", "pattern": pattern,
-                        "key": key, "result": {"id": f"fornalhastech:{identifier}", "count": 1}})
+                write_shaped(identifier, ["LML", "MAM", "LML"], {
+                    "L": "minecraft:iron_ingot", "M": f"minecraft:{material}", "A": f"fornalhastech:{previous}",
+                }, f"fornalhastech:{previous}")
             previous = identifier
 
     pt.update({
-        "tooltip.fornalhastech.upgrade.storage": "%s slots em cada grupo da fornalha.",
+        "item.fornalhastech.core_copper": "Núcleo Tech (Cobre)",
+        "container.fornalhastech.tech_furnace.core_copper": "Fornalha Tech (Cobre)",
+        "tooltip.fornalhastech.upgrade.storage": "Entrada: %s · Combustível: %s · Saída: %s",
         "container.fornalhastech.storage.fuel": "Combustível",
         "container.fornalhastech.storage.input": "Entrada",
         "container.fornalhastech.storage.output": "Saída",
@@ -212,7 +267,9 @@ def build_items():
         "container.fornalhastech.generator.energy": "%s / %s ER",
     })
     en.update({
-        "tooltip.fornalhastech.upgrade.storage": "%s slots in each furnace group.",
+        "item.fornalhastech.core_copper": "Tech Core (Copper)",
+        "container.fornalhastech.tech_furnace.core_copper": "Tech Furnace (Copper)",
+        "tooltip.fornalhastech.upgrade.storage": "Input: %s · Fuel: %s · Output: %s",
         "container.fornalhastech.storage.fuel": "Fuel",
         "container.fornalhastech.storage.input": "Input",
         "container.fornalhastech.storage.output": "Output",
@@ -266,9 +323,9 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("client_jar", type=Path, help="Local Minecraft 1.21.11 client JAR")
     parser.add_argument("--sheet", type=Path, help="Optional PNG showing all upgrades")
-    parser.add_argument("--storage-sheet", type=Path, help="Optional PNG showing the five storage items")
-    parser.add_argument("--generator-sheet", type=Path, help="Optional PNG showing the five generator items")
-    parser.add_argument("--efficiency-sheet", type=Path, help="Optional PNG showing the ten efficiency items")
+    parser.add_argument("--storage-sheet", type=Path, help="Optional PNG showing the storage items")
+    parser.add_argument("--generator-sheet", type=Path, help="Optional PNG showing the generator items")
+    parser.add_argument("--efficiency-sheet", type=Path, help="Optional PNG showing the efficiency items")
     parser.add_argument("--sprites-only", action="store_true", help="Skip recipe, translation and front panel generation")
     args = parser.parse_args()
     frames, contents = build_sprites(args.client_jar)
@@ -282,4 +339,5 @@ if __name__ == "__main__":
         build_sheet(args.efficiency_sheet, frames, {category: contents[category] for category in ("fuel", "mineral")})
     if not args.sprites_only:
         build_items()
+        build_core_recipes()
         build_fronts()

@@ -22,7 +22,7 @@ import java.util.List;
 public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> {
     private static final Identifier FURNACE_SPRITES = Identifier.fromNamespaceAndPath("fornalhastech", "textures/gui/furnace_indicators.png");
     private static final String[] SLOT_LABELS = {"Núcleo", "Especialização", "Aprimorador"};
-    static final int[] COLORS = {0xFF000000, 0xFFE83E3E, 0xFFE8EFF1, 0xFFFFC844, 0xFF43D878, 0xFF42D8ED, 0xFFAD704A};
+    static final int[] COLORS = {0xFF000000, 0xFFE83E3E, 0xFFE8EFF1, 0xFFFFC844, 0xFF43D878, 0xFF42D8ED, 0xFFAD704A, 0xFFE9864C};
     private NumberFormat energyNumbers;
 
     public TechFurnaceScreen(TechFurnaceMenu menu, Inventory inventory, Component title) {
@@ -64,7 +64,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         }
 
         if (menu.getCoreTier() > 0) {
-            int selected = Math.max(0, Math.min(6, menu.getVisualColorIndex()));
+            int selected = Math.max(0, Math.min(COLORS.length - 1, menu.getVisualColorIndex()));
             int color = COLORS[selected];
             // The slot rims belong behind both the stored items and the carried stack.
             for (Slot slot : menu.slots) {
@@ -79,17 +79,19 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             return;
         }
 
-        int size = menu.storageSlots();
-        int fireX = size > 1 ? BANK_FIRE_X : FIRE_X;
-        int fireY = size > 1 ? bankCenterY(size) - 7 : FIRE_Y;
-        int arrowX = size > 1 ? BANK_ARROW_X : ARROW_X;
-        int arrowY = size > 1 ? bankCenterY(size) - 8 : ARROW_Y;
-        // Original furnace sprites at 1:1; only their baked gray background is transparent.
-        sprite(graphics, fireX, fireY, 56, 36, 14, 14);
-        sprite(graphics, arrowX, arrowY, 79, 34, 24, 16);
+        boolean expanded = menu.storageSlots(FurnaceSlots.INPUT) > 1;
+        int arrowX = expanded ? BANK_ARROW_X : ARROW_X;
+        int arrowY = expanded ? BANK_ARROW_Y : ARROW_Y;
         int flameRows = menu.getBurnProgress();
-        if (flameRows > 0) sprite(graphics, fireX, fireY + 14 - flameRows,
-                176, 14 - flameRows, 14, flameRows);
+        int activeFuelLane = menu.getActiveFuelLane();
+        for (int lane = 0; lane < menu.storageSlots(FurnaceSlots.FUEL); lane++) {
+            int fireX = expanded ? bankSlotX(FurnaceSlots.FUEL, lane, menu.storageSlots(FurnaceSlots.FUEL)) + 1 : FIRE_X;
+            int fireY = expanded ? BANK_FIRE_Y : FIRE_Y;
+            sprite(graphics, fireX, fireY, 56, 36, 14, 14);
+            if (lane == activeFuelLane && flameRows > 0) sprite(graphics, fireX, fireY + 14 - flameRows,
+                    176, 14 - flameRows, 14, flameRows);
+        }
+        sprite(graphics, arrowX, arrowY, 79, 34, 24, 16);
         int progress = menu.getCookProgress();
         if (progress > 0) sprite(graphics, arrowX, arrowY, 176, 14, progress, 16);
     }
@@ -151,10 +153,9 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
                     energyNumbers.format(menu.getStoredEnergy()), energyNumbers.format(menu.getEnergyCapacity()));
             graphics.drawString(font, energy, (imageWidth - font.width(energy)) / 2, ENERGY_LABEL_Y, 0xFF581420, false);
         }
-        if (menu.storageSlots() > 1) {
-            drawBankLabel(graphics, FurnaceSlots.FUEL, "container.fornalhastech.storage.fuel");
-            drawBankLabel(graphics, FurnaceSlots.INPUT, "container.fornalhastech.storage.input");
-            drawBankLabel(graphics, FurnaceSlots.OUTPUT, "container.fornalhastech.storage.output");
+        if (menu.storageSlots(FurnaceSlots.INPUT) > 1) {
+            drawBankLabel(graphics, BANK_INPUT_CENTER, "container.fornalhastech.storage.input");
+            drawBankLabel(graphics, BANK_OUTPUT_CENTER, "container.fornalhastech.storage.output");
         }
         graphics.drawString(font, Component.translatable("container.inventory"), INVENTORY_X, INVENTORY_TITLE_Y, 0xFF33383B, false);
     }
@@ -169,9 +170,9 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         return withWarning;
     }
 
-    private void drawBankLabel(GuiGraphics graphics, int group, String key) {
+    private void drawBankLabel(GuiGraphics graphics, int center, String key) {
         Component label = Component.translatable(key);
-        graphics.drawString(font, label, bankCenterX(group) - font.width(label) / 2, BANK_LABEL_Y, 0xFF33383B, false);
+        graphics.drawString(font, label, center - font.width(label) / 2, BANK_LABEL_Y, 0xFF33383B, false);
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

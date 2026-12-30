@@ -20,6 +20,7 @@ public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(FornalhasTech.MODID);
     public static final DeferredItem<BlockItem> TECH_FURNACE_ITEM = ITEMS.registerSimpleBlockItem(ModBlocks.TECH_FURNACE);
     public static final DeferredItem<Item> CORE_BASE = ITEMS.registerSimpleItem("core_base");
+    public static final DeferredItem<Item> CORE_COPPER = ITEMS.registerSimpleItem("core_copper");
     public static final DeferredItem<Item> CORE_IRON = ITEMS.registerSimpleItem("core_iron");
     public static final DeferredItem<Item> CORE_GOLD = ITEMS.registerSimpleItem("core_gold");
     public static final DeferredItem<Item> CORE_EMERALD = ITEMS.registerSimpleItem("core_emerald");
@@ -51,6 +52,7 @@ public final class ModItems {
         }
         if (event.getTabKey() == CreativeModeTabs.INGREDIENTS) {
             event.accept(CORE_BASE);
+            event.accept(CORE_COPPER);
             event.accept(CORE_IRON);
             event.accept(CORE_GOLD);
             event.accept(CORE_EMERALD);

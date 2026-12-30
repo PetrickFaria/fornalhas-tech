@@ -1,15 +1,8 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "pattern": [
-    "nNn",
-    "nDn",
-    "nnn"
-  ],
-  "key": {
-    "n": "minecraft:iron_nugget",
-    "N": "minecraft:netherite_ingot",
-    "D": "fornalhastech:core_diamond"
-  },
+  "type": "minecraft:smithing_transform",
+  "template": "minecraft:netherite_upgrade_smithing_template",
+  "base": "fornalhastech:core_diamond",
+  "addition": "minecraft:netherite_ingot",
   "result": {
     "id": "fornalhastech:core_netherite"
   }

@@ -1,18 +1,9 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "misc",
-  "pattern": [
-    "nMn",
-    "nPn",
-    "nnn"
-  ],
-  "key": {
-    "n": "minecraft:iron_nugget",
-    "M": "minecraft:netherite_ingot",
-    "P": "fornalhastech:upgrade_fuel_diamond"
-  },
+  "type": "minecraft:smithing_transform",
+  "template": "minecraft:netherite_upgrade_smithing_template",
+  "base": "fornalhastech:upgrade_fuel_diamond",
+  "addition": "minecraft:netherite_ingot",
   "result": {
-    "id": "fornalhastech:upgrade_fuel_netherite",
-    "count": 1
+    "id": "fornalhastech:upgrade_fuel_netherite"
   }
 }
