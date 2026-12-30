@@ -67,9 +67,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         this.level = inventory.player.level();
         this.pos = pos;
 
-        addSlot(createProcessingSlot(INPUT, INPUT_X, INPUT_Y));
-        addSlot(createProcessingSlot(FUEL, INPUT_X, FUEL_Y));
-        addSlot(createProcessingSlot(OUTPUT, OUTPUT_X, OUTPUT_Y));
+        addSlot(new ProcessingSlot(INPUT, INPUT_X, INPUT_Y));
+        addSlot(new ProcessingSlot(FUEL, INPUT_X, FUEL_Y));
+        addSlot(new ProcessingSlot(OUTPUT, OUTPUT_X, OUTPUT_Y));
         addSlot(new Slot(container, 3, SPECIAL_X, SPECIAL_Y) {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return isCore(stack); }
@@ -95,7 +95,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         });
 
         for (int slot = BASE_COUNT; slot < SLOT_COUNT; slot++) {
-            addSlot(createProcessingSlot(slot, 0, 0));
+            addSlot(new ProcessingSlot(slot, 0, 0));
         }
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
@@ -106,30 +106,52 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         for (int i = 0; i < 11; i++) addDataSlot(dataSlot(i));
     }
 
-    private Slot createProcessingSlot(int index, int x, int y) {
-        int group = FurnaceSlots.group(index);
-        int lane = FurnaceSlots.lane(index);
-        return new Slot(furnace, index, x, y) {
-            @Override public boolean isActive() {
-                return lane < storageSlots(group) && (group == FUEL || !isGenerating());
-            }
+    public record SlotOffset(float x, float y) {
+        private static final SlotOffset NONE = new SlotOffset(0, 0);
 
-            @Override public boolean mayPickup(Player player) { return isActive(); }
+        public boolean isZero() { return x == 0 && y == 0; }
+    }
 
-            @Override public boolean mayPlace(ItemStack stack) {
-                if (!isActive()) return false;
-                return switch (group) {
-                    case INPUT -> !isComponent(stack);
-                    case FUEL -> isFuel(stack);
-                    default -> false;
-                };
-            }
+    public static SlotOffset slotOffset(Slot slot) {
+        return slot instanceof ProcessingSlot processing ? processing.offset : SlotOffset.NONE;
+    }
 
-            @Override public void onTake(Player player, ItemStack stack) {
-                if (group == OUTPUT && furnace instanceof TechFurnaceEntity entity) entity.awardPendingExperience(player);
-                super.onTake(player, stack);
-            }
-        };
+    private final class ProcessingSlot extends Slot {
+        private final int group;
+        private final int lane;
+        private final SlotOffset offset;
+
+        private ProcessingSlot(int index, float x, float y) {
+            super(furnace, index, (int) x, (int) y);
+            group = FurnaceSlots.group(index);
+            lane = FurnaceSlots.lane(index);
+            offset = new SlotOffset(x - this.x, y - this.y);
+        }
+
+        @Override public boolean isActive() {
+            return lane < storageSlots(group) && (group == FUEL || !isGenerating());
+        }
+
+        @Override public boolean isHighlightable() {
+            // The screen renders the same highlight at the fractional position.
+            return offset.isZero();
+        }
+
+        @Override public boolean mayPickup(Player player) { return isActive(); }
+
+        @Override public boolean mayPlace(ItemStack stack) {
+            if (!isActive()) return false;
+            return switch (group) {
+                case INPUT -> !isComponent(stack);
+                case FUEL -> isFuel(stack);
+                default -> false;
+            };
+        }
+
+        @Override public void onTake(Player player, ItemStack stack) {
+            if (group == OUTPUT && furnace instanceof TechFurnaceEntity entity) entity.awardPendingExperience(player);
+            super.onTake(player, stack);
+        }
     }
 
     public int storageSlots(int group) { return FurnaceSlots.bankSize(furnace.getItem(UPGRADE_SLOT), group); }
@@ -147,8 +169,8 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             int group = FurnaceSlots.group(index);
             if (group < 0) continue;
             int lane = FurnaceSlots.lane(index);
-            int x = group == OUTPUT ? OUTPUT_X : INPUT_X;
-            int y = switch (group) {
+            float x = group == OUTPUT ? OUTPUT_X : INPUT_X;
+            float y = switch (group) {
                 case INPUT -> INPUT_Y;
                 case FUEL -> generating ? GENERATOR_SLOT_Y : FUEL_Y;
                 default -> OUTPUT_Y;
@@ -158,8 +180,9 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                 y = bankSlotY(group, lane, storageSlots(group));
             }
             Slot current = getSlot(index);
-            if (current.x != x || current.y != y) {
-                Slot positioned = createProcessingSlot(index, x, y);
+            SlotOffset offset = slotOffset(current);
+            if (current.x + offset.x() != x || current.y + offset.y() != y) {
+                Slot positioned = new ProcessingSlot(index, x, y);
                 positioned.index = index;
                 slots.set(index, positioned);
             }

@@ -21,6 +21,8 @@ import java.util.List;
 
 public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> {
     private static final Identifier FURNACE_SPRITES = Identifier.fromNamespaceAndPath("fornalhastech", "textures/gui/furnace_indicators.png");
+    private static final Identifier SLOT_HIGHLIGHT_BACK = Identifier.withDefaultNamespace("container/slot_highlight_back");
+    private static final Identifier SLOT_HIGHLIGHT_FRONT = Identifier.withDefaultNamespace("container/slot_highlight_front");
     private static final String[] SLOT_LABELS = {"Núcleo", "Especialização", "Aprimorador"};
     static final int[] COLORS = {0xFF000000, 0xFFE83E3E, 0xFFE8EFF1, 0xFFFFC844, 0xFF43D878, 0xFF42D8ED, 0xFFAD704A, 0xFFE9864C};
     private NumberFormat energyNumbers;
@@ -52,26 +54,22 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         int pY = topPos + BUTTON_Y + Math.round((14 - font.lineHeight) / 2.0F);
         graphics.drawString(font, pGlyph, pX, pY, 0xFF17191B, false);
 
-        // Draw each frame from its actual Slot position. AbstractContainerScreen
-        // alone renders the 16x16 items and their native hit areas; no pose scaling.
+        // Keep frames and items at the same position while retaining the native slot size.
+        boolean colored = menu.getCoreTier() > 0;
+        int selected = Math.max(0, Math.min(COLORS.length - 1, menu.getVisualColorIndex()));
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot slot = menu.slots.get(i);
             if (!slot.isActive()) continue;
+            var offset = TechFurnaceMenu.slotOffset(slot);
+            if (!offset.isZero()) graphics.pose().pushMatrix().translate(offset.x(), offset.y());
             if (i == 3) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFF43D878);
             else if (i == 4) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFFFC844);
             else if (i == 5) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFE83E3E);
             else nativeSlot(graphics, slot.x - 1, slot.y - 1);
-        }
-
-        if (menu.getCoreTier() > 0) {
-            int selected = Math.max(0, Math.min(COLORS.length - 1, menu.getVisualColorIndex()));
-            int color = COLORS[selected];
-            // The slot rims belong behind both the stored items and the carried stack.
-            for (Slot slot : menu.slots) {
-                if (slot.isActive() && (FurnaceSlots.group(slot.index) >= 0 || slot.index == FurnaceSlots.CHARGE)) {
-                    frame(graphics, slot.x - 1, slot.y - 1, 18, 18, color);
-                }
+            if (colored && (FurnaceSlots.group(slot.index) >= 0 || slot.index == FurnaceSlots.CHARGE)) {
+                frame(graphics, slot.x - 1, slot.y - 1, 18, 18, COLORS[selected]);
             }
+            if (!offset.isZero()) graphics.pose().popMatrix();
         }
 
         if (menu.isGenerating()) {
@@ -81,12 +79,13 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
 
         int inputSize = menu.storageSlots(FurnaceSlots.INPUT);
         boolean expanded = inputSize > 1;
-        int arrowX = expanded ? bankArrowX(inputSize) : ARROW_X;
+        float arrowX = expanded ? bankArrowX(inputSize) : ARROW_X;
         int arrowY = expanded ? BANK_ARROW_Y : ARROW_Y;
         int flameRows = menu.getBurnProgress();
         int activeFuelLane = menu.getActiveFuelLane();
         for (int lane = 0; lane < menu.storageSlots(FurnaceSlots.FUEL); lane++) {
-            int fireX = expanded ? menu.getSlot(FurnaceSlots.index(FurnaceSlots.FUEL, lane)).x + 1 : FIRE_X;
+            Slot fuel = menu.getSlot(FurnaceSlots.index(FurnaceSlots.FUEL, lane));
+            float fireX = expanded ? fuel.x + TechFurnaceMenu.slotOffset(fuel).x() + 1 : FIRE_X;
             int fireY = expanded ? BANK_FIRE_Y : FIRE_Y;
             sprite(graphics, fireX, fireY, 56, 36, 14, 14);
             if (lane == activeFuelLane && flameRows > 0) sprite(graphics, fireX, fireY + 14 - flameRows,
@@ -120,8 +119,37 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         graphics.drawString(font, percent, x + (width - font.width(percent)) / 2, textTop, 0xFFFFFFFF, true);
     }
 
-    private void sprite(GuiGraphics graphics, int x, int y, int u, int v, int w, int h) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, FURNACE_SPRITES, leftPos + x, topPos + y, u, v, w, h, 256, 256);
+    private void sprite(GuiGraphics graphics, float x, int y, int u, int v, int w, int h) {
+        int wholeX = (int) x;
+        if (x != wholeX) graphics.pose().pushMatrix().translate(x - wholeX, 0);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, FURNACE_SPRITES, leftPos + wholeX, topPos + y, u, v, w, h, 256, 256);
+        if (x != wholeX) graphics.pose().popMatrix();
+    }
+
+    @Override protected void renderSlot(GuiGraphics graphics, Slot slot, int mouseX, int mouseY) {
+        var offset = TechFurnaceMenu.slotOffset(slot);
+        if (offset.isZero()) {
+            super.renderSlot(graphics, slot, mouseX, mouseY);
+            return;
+        }
+        graphics.pose().pushMatrix().translate(offset.x(), offset.y());
+        if (slot == hoveredSlot) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_BACK, slot.x - 4, slot.y - 4, 24, 24);
+        super.renderSlot(graphics, slot, mouseX, mouseY);
+        if (slot == hoveredSlot) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_FRONT, slot.x - 4, slot.y - 4, 24, 24);
+        graphics.pose().popMatrix();
+    }
+
+    @Override protected boolean isHovering(int x, int y, int w, int h, double mouseX, double mouseY) {
+        if (w == 16 && h == 16) {
+            for (int index = 0; index < FurnaceSlots.COUNT; index++) {
+                Slot slot = menu.getSlot(index);
+                if (slot.x == x && slot.y == y && slot.isActive()) {
+                    var offset = TechFurnaceMenu.slotOffset(slot);
+                    return super.isHovering(x, y, w, h, mouseX - offset.x(), mouseY - offset.y());
+                }
+            }
+        }
+        return super.isHovering(x, y, w, h, mouseX, mouseY);
     }
 
     private void nativeSlot(GuiGraphics graphics, int x, int y) {

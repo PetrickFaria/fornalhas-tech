@@ -16,8 +16,8 @@ public final class TechFurnaceLayout {
     public static final int INVENTORY_X = 44, INVENTORY_Y = 142, HOTBAR_Y = 200;
     public static final int INVENTORY_TITLE_Y = 130;
     public static final int FIRE_X = 93, FIRE_Y = 82, ARROW_X = 116, ARROW_Y = 80;
-    private static final int SLOT_FRAME = 18, SLOT_INSET = 1, SLOT_STEP = 22;
-    private static final int BANK_SIDE_MARGIN = 3, BANK_MAX_ARROW_GAP = 10;
+    private static final int SLOT_FRAME = 18, SLOT_INSET = 1, SLOT_STEP = 21;
+    private static final int BANK_SIDE_MARGIN = 8, BANK_MAX_ARROW_GAP = 10;
     // The arrow has one fully transparent column at each edge of its 24-pixel sprite.
     private static final int ARROW_TRANSPARENT_EDGE = 1, ARROW_VISIBLE_WIDTH = 22;
     public static final int BANK_ARROW_Y = 83, BANK_FIRE_Y = 84;
@@ -25,33 +25,39 @@ public final class TechFurnaceLayout {
         {}, {1}, {2}, {3}, {2, 2}, {3, 2}, {3, 3}, {3, 3, 1}
     };
 
-    public static int bankArrowX(int inputSize) {
+    public static float bankArrowX(int inputSize) {
         int gap = bankArrowGap(inputSize);
         return bankLeft(inputSize, gap) + rowWidth(inputSize) + gap - ARROW_TRANSPARENT_EDGE;
     }
 
-    public static int bankSlotX(int group, int lane, int size, int inputSize) {
+    public static float bankSlotX(int group, int lane, int size, int inputSize) {
         int gap = bankArrowGap(inputSize);
-        int left = bankLeft(inputSize, gap);
-        if (group != FurnaceSlots.OUTPUT) {
-            return centeredSlot(left + rowWidth(inputSize) / 2, lane, size);
+        float left = bankLeft(inputSize, gap);
+        if (group == FurnaceSlots.INPUT) {
+            return left + lane * SLOT_STEP + SLOT_INSET;
         }
-        int outputCenter = left + rowWidth(inputSize) + 2 * gap + ARROW_VISIBLE_WIDTH + rowWidth(OUTPUT_ROWS[size][0]) / 2;
+        if (group == FurnaceSlots.FUEL) {
+            // For even input counts, use the midpoint of each pair. For odd counts, use every second input.
+            float inputLane = 2 * lane + (inputSize % 2 == 0 ? 0.5F : 1);
+            return left + inputLane * SLOT_STEP + SLOT_INSET;
+        }
+        float outputLeft = left + rowWidth(inputSize) + 2 * gap + ARROW_VISIBLE_WIDTH;
+        int outputWidth = rowWidth(OUTPUT_ROWS[size][0]);
         for (int rowSize : OUTPUT_ROWS[size]) {
-            if (lane < rowSize) return centeredSlot(outputCenter, lane, rowSize);
+            if (lane < rowSize) return outputLeft + (outputWidth - rowWidth(rowSize)) / 2F + lane * SLOT_STEP + SLOT_INSET;
             lane -= rowSize;
         }
         throw new IndexOutOfBoundsException();
     }
 
-    public static int bankSlotY(int group, int lane, int size) {
+    public static float bankSlotY(int group, int lane, int size) {
         if (group == FurnaceSlots.INPUT) return 61;
         if (group == FurnaceSlots.FUEL) return 105;
-        int first = BANK_ARROW_Y - (OUTPUT_ROWS[size].length - 1) * SLOT_STEP / 2;
+        float top = BANK_ARROW_Y - (OUTPUT_ROWS[size].length - 1) * SLOT_STEP / 2F;
         for (int rowSize : OUTPUT_ROWS[size]) {
-            if (lane < rowSize) return first;
+            if (lane < rowSize) return top;
             lane -= rowSize;
-            first += SLOT_STEP;
+            top += SLOT_STEP;
         }
         throw new IndexOutOfBoundsException();
     }
@@ -61,8 +67,8 @@ public final class TechFurnaceLayout {
         return Math.min(BANK_MAX_ARROW_GAP, available / 2);
     }
 
-    private static int bankLeft(int size, int gap) {
-        return (WIDTH - bankWidthWithoutGaps(size) - 2 * gap) / 2;
+    private static float bankLeft(int size, int gap) {
+        return (WIDTH - bankWidthWithoutGaps(size) - 2 * gap) / 2F;
     }
 
     private static int bankWidthWithoutGaps(int size) {
@@ -71,10 +77,6 @@ public final class TechFurnaceLayout {
 
     private static int rowWidth(int size) {
         return SLOT_FRAME + (size - 1) * SLOT_STEP;
-    }
-
-    private static int centeredSlot(int center, int lane, int size) {
-        return center - rowWidth(size) / 2 + lane * SLOT_STEP + SLOT_INSET;
     }
 
     public static final int BUTTON_X = 227, BUTTON_Y = 5;

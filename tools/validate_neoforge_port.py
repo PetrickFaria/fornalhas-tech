@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.65" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.66" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -520,7 +520,7 @@ assert "FIRE_PASSES = new RenderType[5]" in RENDERER
 # carried-item rendering. The foreground only schedules the tooltip.
 screen = (JAVA / "client/TechFurnaceScreen.java").read_text()
 background = screen.split("protected void renderBg(", 1)[1].split("private void sprite(", 1)[0]
-assert background.index("else nativeSlot(") < background.index("frame(graphics, slot.x - 1, slot.y - 1, 18, 18, color);")
+assert background.index("else nativeSlot(") < background.index("frame(graphics, slot.x - 1, slot.y - 1, 18, 18, COLORS[selected]);")
 render = screen.split("void render(GuiGraphics", 1)[1].split("void renderBackground(", 1)[0]
 assert render.index("super.render(") < render.index("renderTooltip(")
 
@@ -535,7 +535,7 @@ assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
         < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
 
-assert pixels["SLOT_STEP"] - pixels["SLOT_FRAME"] >= 3
+assert pixels["SLOT_STEP"] - pixels["SLOT_FRAME"] == 3
 assert "container.fornalhastech.storage.input" not in screen
 assert "container.fornalhastech.storage.output" not in screen
 indicator_size, indicator_pixels = rgba_png(ASSETS / "textures/gui/furnace_indicators.png")
