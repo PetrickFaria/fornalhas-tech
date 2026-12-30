@@ -38,8 +38,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.world.Container;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -49,7 +49,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-public class TechFurnaceEntity extends BlockEntity implements Container, MenuProvider {
+public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
     private final FurnaceItemHandler itemHandler = new FurnaceItemHandler();
     private final NonNullList<ItemStack> items = itemHandler.inventory();
     public static final int UPGRADE_SLOT = UPGRADE;
@@ -106,12 +106,15 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         return itemHandler;
     }
 
-    private final ResourceHandler<ItemResource> automatedInput = new AutomationBank(INPUT);
-    private final ResourceHandler<ItemResource> automatedFuel = new AutomationBank(FUEL);
-    private final ResourceHandler<ItemResource> automatedOutput = new AutomationBank(OUTPUT);
+    private final AutomationBank automatedInput = new AutomationBank(INPUT);
+    private final AutomationBank automatedFuel = new AutomationBank(FUEL);
+    private final AutomationBank automatedOutput = new AutomationBank(OUTPUT);
 
     public ResourceHandler<ItemResource> itemHandler(Direction side) {
-        if (side == null) return itemHandler;
+        return side == null ? itemHandler : automationBank(side);
+    }
+
+    private AutomationBank automationBank(Direction side) {
         return switch (side) {
             case UP -> automatedInput;
             case DOWN -> automatedOutput;
@@ -163,6 +166,27 @@ public class TechFurnaceEntity extends BlockEntity implements Container, MenuPro
         @Override public int extract(int lane, ItemResource resource, int amount, TransactionContext transaction) {
             return group == OUTPUT && visible(lane) ? itemHandler.extract(slot(lane), resource, amount, transaction) : 0;
         }
+    }
+
+    @Override
+    public int[] getSlotsForFace(Direction side) {
+        AutomationBank bank = automationBank(side);
+        return java.util.stream.IntStream.range(0, bank.size()).filter(bank::visible).map(bank::slot).toArray();
+    }
+
+    @Override
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction side) {
+        return (side == null || FurnaceSlots.group(slot) == automationBank(side).group) && canPlaceItem(slot, stack);
+    }
+
+    @Override
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction side) {
+        if (side != Direction.DOWN || FurnaceSlots.lane(slot) >= storageSlots()) return false;
+        return switch (FurnaceSlots.group(slot)) {
+            case OUTPUT -> !isGenerating();
+            case FUEL -> stack.is(Items.BUCKET) || stack.is(Items.WATER_BUCKET);
+            default -> false;
+        };
     }
 
     // Existing core progression values are retained as cooking-speed multipliers.

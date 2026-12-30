@@ -8,6 +8,7 @@ import br.com.petrick.fornalhastech.item.TechUpgradeItem.Tier;
 import br.com.petrick.fornalhastech.registry.ModBlocks;
 import br.com.petrick.fornalhastech.registry.ModItems;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ProblemReporter;
@@ -113,6 +114,11 @@ class TechUpgradeTest {
         }
         restored.setItem(UPGRADE_SLOT, iron);
         assertEquals(2, restored.storageSlots());
+        assertArrayEquals(new int[]{0, 7}, restored.getSlotsForFace(Direction.UP));
+        assertArrayEquals(new int[]{1, 8}, restored.getSlotsForFace(Direction.NORTH));
+        assertArrayEquals(new int[]{2, 9}, restored.getSlotsForFace(Direction.DOWN));
+        assertFalse(restored.canTakeItemThroughFace(7, restored.getItem(7), Direction.DOWN));
+        assertTrue(restored.canTakeItemThroughFace(9, restored.getItem(9), Direction.DOWN));
         assertEquals(64, restored.getItem(FurnaceSlots.index(FurnaceSlots.INPUT, 1)).getCount());
         assertFalse(restored.canPlaceItem(FurnaceSlots.index(FurnaceSlots.INPUT, 2), new ItemStack(Items.RAW_IRON)));
     }
