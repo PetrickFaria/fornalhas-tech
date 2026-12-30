@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.59" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.60" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -616,17 +616,33 @@ for number, mode in ((1, "blast"), (2, "smoker")):
             assert variant["model"] == expected + suffix
 
 lang = json.loads((ASSETS / "lang/pt_br.json").read_text())
-sprites = set()
-for category, tier in product(("fuel", "mineral", "generator"),
-                              ("iron", "gold", "emerald", "diamond", "netherite")):
-    identifier = f"upgrade_{category}_{tier}"
-    size, sprite = rgba_png(item_textures / f"{identifier}.png")
-    assert size == (16, 16) and sprite[0][3] == 0 and sprite[8 * 16 + 8][3] == 255
-    sprites.add(tuple(sprite))
-    model = json.loads((ASSETS / f"models/item/{identifier}.json").read_text())
-    assert model["parent"] == "minecraft:item/generated"
-    assert model["textures"]["layer0"] == f"fornalhastech:item/{identifier}"
-    assert f"item.fornalhastech.{identifier}" in lang
-    assert f"tooltip.fornalhastech.upgrade.{category}" in lang
-assert len(sprites) == 15
+size, frame = rgba_png(item_textures / "upgrade_frame.png")
+assert size == (32, 32)
+assert all(r == g == b for r, g, b, a in frame if a)
+for y, x in product(range(32), repeat=2):
+    assert frame[y * 32 + x][3] == (0 if 4 <= x < 28 and 4 <= y < 28 else 255)
+
+center_bounds = {"fuel": (7, 7, 25, 25), "mineral": (7, 8, 25, 24), "generator": (4, 4, 28, 28)}
+tints = {"iron": 0xF2F3F6, "gold": 0xFFCC53, "emerald": 0x5BD481, "diamond": 0x66DEEE, "netherite": 0x82746D}
+for category, bounds in center_bounds.items():
+    size, center = rgba_png(item_textures / f"upgrade_center_{category}.png")
+    assert size == (32, 32) and all(alpha in (0, 255) for _, _, _, alpha in center)
+    opaque = [(i % 32, i // 32) for i, pixel in enumerate(center) if pixel[3]]
+    xs, ys = zip(*opaque)
+    assert (min(xs), min(ys), max(xs) + 1, max(ys) + 1) == bounds
+    if category == "generator":
+        assert len(opaque) == 24 * 24
+    for tier, tint in tints.items():
+        identifier = f"upgrade_{category}_{tier}"
+        model = json.loads((ASSETS / f"models/item/{identifier}.json").read_text())
+        assert model == {"parent": "minecraft:item/generated",
+                         "textures": {"layer0": "fornalhastech:item/upgrade_frame",
+                                      "layer1": f"fornalhastech:item/upgrade_center_{category}"}}
+        item = json.loads((ASSETS / f"items/{identifier}.json").read_text())["model"]
+        assert item["model"] == f"fornalhastech:item/{identifier}"
+        assert item["tints"] == [{"type": "minecraft:constant", "value": tint},
+                                  {"type": "minecraft:constant", "value": 0xFFFFFF}]
+        assert not (item_textures / f"{identifier}.png").exists()
+        assert f"item.fornalhastech.{identifier}" in lang
+        assert f"tooltip.fornalhastech.upgrade.{category}" in lang
 print("Checks passed: furnace geometry, emissions, animation, specialization fronts and upgrade assets.")

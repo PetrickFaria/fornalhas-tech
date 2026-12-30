@@ -1,77 +1,133 @@
 """Generate the Tech Upgrade item resources and the two replacement front panels."""
 
 import json
+from argparse import ArgumentParser
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 RESOURCES = Path(__file__).resolve().parents[1] / "src/main/resources"
 ASSETS = RESOURCES / "assets/fornalhastech"
 TEXTURES = ASSETS / "textures"
 TIERS = {
-    "iron": ("Ferro", "Iron", None, ("#363d42", "#68747d", "#a6b0b8", "#e3e9eb")),
-    "gold": ("Ouro", "Gold", "gold_ingot", ("#59381d", "#a56c24", "#eab23b", "#ffe782")),
-    "emerald": ("Esmeralda", "Emerald", "emerald", ("#164935", "#248754", "#45c477", "#a1eda5")),
-    "diamond": ("Diamante", "Diamond", "diamond", ("#21545e", "#278c9c", "#54cdd6", "#b0f4ec")),
-    "netherite": ("Netherita", "Netherite", "netherite_ingot", ("#382a29", "#68524a", "#a17c6c", "#d0a897")),
+    "iron": ("Ferro", "Iron", None, 0xF2F3F6),
+    "gold": ("Ouro", "Gold", "gold_ingot", 0xFFCC53),
+    "emerald": ("Esmeralda", "Emerald", "emerald", 0x5BD481),
+    "diamond": ("Diamante", "Diamond", "diamond", 0x66DEEE),
+    "netherite": ("Netherita", "Netherite", "netherite_ingot", 0x82746D),
 }
 CATEGORIES = {
     "fuel": ("Eficiência de Combustível", "Fuel Efficiency", "coal"),
     "mineral": ("Eficiência Mineral", "Mineral Efficiency", "raw_iron"),
     "generator": ("Geração Energética", "Power Generation", "redstone_block"),
 }
-SYMBOLS = {
-    "fuel": (
-        [".........", "...aa....", "..abca...", ".abdcba..", ".accbca..",
-         "abccdbba.", ".abccba..", "..abaa...", "........."],
-        ("#14161b", "#2e333c", "#4d555e", "#68717c"),
-    ),
-    "mineral": (
-        [".........", "...aa....", "..abda...", ".abdcbaa.", ".accbcba.",
-         "abddcbda.", ".abbccba.", "..aaaaa..", "........."],
-        ("#52382d", "#855e4d", "#b88a70", "#e3b396"),
-    ),
-    "generator": (
-        [".........", ".aaaaaaa.", ".addcdda.", ".adcbbca.", ".acddbca.",
-         ".adcbcca.", ".acccdda.", ".aaaaaaa.", "........."],
-        ("#550d1c", "#a91625", "#ed2d38", "#ff6860"),
-    ),
-}
+CONTENTS = {"fuel": "item/coal", "mineral": "item/raw_iron", "generator": "block/redstone_block"}
+ROW_LABELS = {"fuel": "Combustível", "mineral": "Mineral", "generator": "Energia"}
+SIZE = 32
+OPENING = 24
+ITEM_SIZE = 18
+NEAREST = Image.Resampling.NEAREST
 
 
 def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def draw_sprite(category, metal):
-    dark, mid, light, edge = metal
-    image = Image.new("RGBA", (16, 16))
-    draw = ImageDraw.Draw(image)
-    draw.polygon([(4, 1), (11, 1), (14, 4), (14, 11), (11, 14), (4, 14), (1, 11), (1, 4)],
-                 fill="#17181d")
-    draw.polygon([(4, 2), (11, 2), (13, 4), (13, 11), (11, 13), (4, 13), (2, 11), (2, 4)],
-                 fill=dark)
-    draw.line([(2, 10), (2, 4), (4, 2), (11, 2), (13, 4)], fill=light)
-    draw.line([(4, 3), (7, 3)], fill=edge)
-    draw.line([(11, 12), (12, 11), (12, 5)], fill=mid)
-    draw.rectangle((4, 4, 11, 11), fill="#10141a")
-    for x, y in ((3, 7), (12, 7), (7, 12)):
-        draw.line((x, y, x + (y == 12), y + (y == 7)), fill=mid)
-    draw.point((3, 5), fill=edge)
-    draw.point((12, 10), fill=dark)
+def read_texture(client, path):
+    with Image.open(BytesIO(client.read(f"assets/minecraft/textures/{path}.png"))) as image:
+        return image.convert("RGBA")
 
-    rows, palette = SYMBOLS[category]
-    for y, row in enumerate(rows, 3):
-        for x, pixel in enumerate(row, 3):
-            if pixel != ".":
-                draw.point((x, y), fill=palette[ord(pixel) - ord("a")])
-    if category == "generator":
-        for x in (5, 10):
-            draw.line((x, 4, x, 5), fill=mid)
-            draw.line((x, 10, x, 11), fill=light)
-        for x in (4, 11):
-            draw.line((x, 7, x, 8), fill=light)
-    return image
+
+def resize_frame(wood):
+    # Map the 2-pixel strips around the leather in the 16x16 vanilla texture.
+    source_x = (1, 3, 13, 15)
+    source_y = (3, 5, 13, 15)
+    target = (0, 4, 28, SIZE)
+    frame = Image.new("RGBA", (SIZE, SIZE))
+    # Bake a neutral brightness map so Minecraft can tint the wood by material.
+    wood = ImageOps.grayscale(wood).point(lambda sample: min(255, round(sample * 255 / 214)))
+    for row in range(3):
+        for column in range(3):
+            if row == column == 1:
+                continue
+            strip = wood.crop((source_x[column], source_y[row], source_x[column + 1], source_y[row + 1]))
+            extent = (target[column + 1] - target[column], target[row + 1] - target[row])
+            frame.paste(strip.resize(extent, NEAREST).convert("RGBA"), (target[column], target[row]))
+    return frame
+
+
+def center_texture(image, extent):
+    # Fit the visible sprite instead of counting its original transparent margin.
+    image = image.crop(image.getbbox())
+    scale = extent / max(image.size)
+    patch = image.resize((round(image.width * scale), round(image.height * scale)), NEAREST)
+    centered = Image.new("RGBA", (SIZE, SIZE))
+    centered.paste(patch, ((SIZE - patch.width) // 2, (SIZE - patch.height) // 2))
+    return centered
+
+
+def build_sprites(client_jar):
+    with ZipFile(client_jar) as client:
+        frame = resize_frame(read_texture(client, "item/item_frame"))
+        contents = {
+            category: center_texture(read_texture(client, path),
+                                     OPENING if category == "generator" else ITEM_SIZE)
+            for category, path in CONTENTS.items()
+        }
+
+    item_textures = TEXTURES / "item"
+    frame.save(item_textures / "upgrade_frame.png", optimize=True)
+    for category, center in contents.items():
+        center.save(item_textures / f"upgrade_center_{category}.png", optimize=True)
+        for tier, (_, _, _, tint) in TIERS.items():
+            identifier = f"upgrade_{category}_{tier}"
+            (item_textures / f"{identifier}.png").unlink(missing_ok=True)
+            write_json(ASSETS / "items" / f"{identifier}.json", {
+                "model": {
+                    "type": "minecraft:model",
+                    "model": f"fornalhastech:item/{identifier}",
+                    "tints": [{"type": "minecraft:constant", "value": tint},
+                              {"type": "minecraft:constant", "value": 0xFFFFFF}],
+                }
+            })
+            write_json(ASSETS / "models/item" / f"{identifier}.json", {
+                "parent": "minecraft:item/generated",
+                "textures": {"layer0": "fornalhastech:item/upgrade_frame",
+                             "layer1": f"fornalhastech:item/upgrade_center_{category}"},
+            })
+    return frame, contents
+
+
+def build_sheet(destination, frame, contents):
+    sheet = Image.new("RGB", (1120, 696), "#172129")
+    draw = ImageDraw.Draw(sheet)
+    heading = ImageFont.truetype("DejaVuSans-Bold.ttf", 27)
+    label = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
+    small = ImageFont.truetype("DejaVuSans.ttf", 15)
+    draw.text((27, 20), "Aprimoradores Tech", font=heading, fill="#F0F4F6")
+    draw.text((28, 59), "Sprites de 32 × 32 px · Ampliação 4× e tamanho de slot de 16 px",
+              font=small, fill="#B9C8D0")
+    for column, (material, _, _, _) in enumerate(TIERS.values()):
+        draw.text((237 + column * 191, 108), material, font=label, fill="#E0E9EC", anchor="mt")
+    for row, (category, center) in enumerate(contents.items()):
+        top = 145 + 181 * row
+        draw.text((18, top + 68), ROW_LABELS[category], font=small, fill="#E0E9EC")
+        for column, (_, _, _, color) in enumerate(TIERS.values()):
+            x = 173 + 191 * column
+            rgb = (color >> 16, (color >> 8) & 255, color & 255)
+            colored = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (*rgb, 255)))
+            sprite = Image.alpha_composite(colored, center)
+            draw.rectangle((x, top, x + 127, top + 127), fill="#2A343C")
+            large = sprite.resize((128, 128), NEAREST)
+            sheet.paste(large, (x, top), large)
+            item = sprite.resize((16, 16), NEAREST)
+            slot_x, slot_y = x + 55, top + 138
+            draw.rectangle((slot_x - 1, slot_y - 1, slot_x + 16, slot_y + 16), fill="#373737")
+            draw.rectangle((slot_x, slot_y, slot_x + 15, slot_y + 15), fill="#8B8B8B")
+            sheet.paste(item, (slot_x, slot_y), item)
+    sheet.save(destination, optimize=True)
 
 
 def build_items():
@@ -80,15 +136,10 @@ def build_items():
     en = {}
     for category, (pt_name, en_name, ingredient) in CATEGORIES.items():
         previous = None
-        for tier, (pt_tier, en_tier, material, metal) in TIERS.items():
+        for tier, (pt_tier, en_tier, material, _) in TIERS.items():
             identifier = f"upgrade_{category}_{tier}"
             pt[f"item.fornalhastech.{identifier}"] = f"Aprimorador de {pt_name} ({pt_tier})"
             en[f"item.fornalhastech.{identifier}"] = f"{en_tier} {en_name} Upgrade"
-            draw_sprite(category, metal).save(TEXTURES / "item" / f"{identifier}.png", optimize=True)
-            write_json(ASSETS / "items" / f"{identifier}.json",
-                       {"model": {"type": "minecraft:model", "model": f"fornalhastech:item/{identifier}"}})
-            write_json(ASSETS / "models/item" / f"{identifier}.json",
-                       {"parent": "minecraft:item/generated", "textures": {"layer0": f"fornalhastech:item/{identifier}"}})
             key = {"n": "minecraft:iron_nugget"}
             if previous is None:
                 pattern = ["nRn", "RCR", "nRn"]
@@ -155,5 +206,14 @@ def build_fronts():
 
 
 if __name__ == "__main__":
-    build_items()
-    build_fronts()
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("client_jar", type=Path, help="Local Minecraft 1.21.11 client JAR")
+    parser.add_argument("--sheet", type=Path, help="Optional PNG showing the 15 items")
+    parser.add_argument("--sprites-only", action="store_true", help="Skip recipe, translation and front panel generation")
+    args = parser.parse_args()
+    frame, contents = build_sprites(args.client_jar)
+    if args.sheet:
+        build_sheet(args.sheet, frame, contents)
+    if not args.sprites_only:
+        build_items()
+        build_fronts()

@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "fornalhastech:item/upgrade_fuel_netherite"
+    "layer0": "fornalhastech:item/upgrade_frame",
+    "layer1": "fornalhastech:item/upgrade_center_fuel"
   }
 }

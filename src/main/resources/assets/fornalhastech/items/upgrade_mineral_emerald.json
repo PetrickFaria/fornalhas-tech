@@ -1,6 +1,16 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "fornalhastech:item/upgrade_mineral_emerald"
+    "model": "fornalhastech:item/upgrade_mineral_emerald",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": 6018177
+      },
+      {
+        "type": "minecraft:constant",
+        "value": 16777215
+      }
+    ]
   }
 }

@@ -1,6 +1,16 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "fornalhastech:item/upgrade_mineral_iron"
+    "model": "fornalhastech:item/upgrade_mineral_iron",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": 15922166
+      },
+      {
+        "type": "minecraft:constant",
+        "value": 16777215
+      }
+    ]
   }
 }
