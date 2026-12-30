@@ -16,7 +16,7 @@ public final class TechFurnaceLayout {
     public static final int INVENTORY_X = 44, INVENTORY_Y = 142, HOTBAR_Y = 200;
     public static final int INVENTORY_TITLE_Y = 130;
     public static final int FIRE_X = 93, FIRE_Y = 82, ARROW_X = 116, ARROW_Y = 80;
-    private static final int SLOT_FRAME = 18, SLOT_INSET = 1, SLOT_STEP = 21;
+    private static final int SLOT_FRAME = 18, SLOT_INSET = 1, SLOT_STEP = 20;
     private static final int BANK_SIDE_MARGIN = 8, BANK_MAX_ARROW_GAP = 10;
     // The arrow has one fully transparent column at each edge of its 24-pixel sprite.
     private static final int ARROW_TRANSPARENT_EDGE = 1, ARROW_VISIBLE_WIDTH = 22;

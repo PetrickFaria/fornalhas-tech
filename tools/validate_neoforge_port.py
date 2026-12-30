@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.66" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.67" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -167,6 +167,8 @@ for index, (previous, burning) in enumerate(zip(
         ("FF2828", "FFFFFF", "FFDD00", "29FF32", "00E5FF", "E08C48")), start=1):
     assert f"case {index} -> 0xFF{previous};" in idle
     assert f"case {index} -> 0xFF{burning};" in active
+for palette, copper in ((idle, "FF6010"), (active, "FF7410")):
+    assert f"case TechFurnaceEntity.COPPER_COLOR -> 0xFF{copper};" in palette
 assert "default -> 0xFF000000" in idle and "default -> 0xFF000000" in active
 assert "if (!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return;" in RENDERER
 assert "state.lightCoords" not in RENDERER
@@ -535,7 +537,7 @@ assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
         < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
 
-assert pixels["SLOT_STEP"] - pixels["SLOT_FRAME"] == 3
+assert pixels["SLOT_STEP"] - pixels["SLOT_FRAME"] == 2
 assert "container.fornalhastech.storage.input" not in screen
 assert "container.fornalhastech.storage.output" not in screen
 indicator_size, indicator_pixels = rgba_png(ASSETS / "textures/gui/furnace_indicators.png")

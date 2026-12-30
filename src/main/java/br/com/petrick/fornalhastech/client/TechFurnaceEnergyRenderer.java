@@ -117,7 +117,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             case 4 -> 0xFF2DF76A;
             case 5 -> 0xFF24ECFF;
             case 6 -> 0xFFD4864B;
-            case 7 -> 0xFFFF741D;
+            case TechFurnaceEntity.COPPER_COLOR -> 0xFFFF6010;
             default -> 0xFF000000;
         };
     }
@@ -130,7 +130,7 @@ public final class TechFurnaceEnergyRenderer implements BlockEntityRenderer<Tech
             case 4 -> 0xFF29FF32;
             case 5 -> 0xFF00E5FF;
             case 6 -> 0xFFE08C48;
-            case 7 -> 0xFFFF8734;
+            case TechFurnaceEntity.COPPER_COLOR -> 0xFFFF7410;
             default -> 0xFF000000;
         };
     }

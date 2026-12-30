@@ -29,7 +29,7 @@ class TechFurnaceLayoutTest {
             assertEquals(6, BANK_FIRE_Y - (bankSlotY(INPUT, 0, size) - INSET + FRAME));
             assertEquals(6, bankSlotY(FUEL, 0, fuelSize) - INSET - (BANK_FIRE_Y + 14));
             for (int lane = 1; lane < size; lane++) {
-                assertEquals(3, left(INPUT, lane, size, size) - left(INPUT, lane - 1, size, size) - FRAME);
+                assertEquals(2, left(INPUT, lane, size, size) - left(INPUT, lane - 1, size, size) - FRAME);
             }
             for (int lane = 0; lane < fuelSize; lane++) {
                 float first = left(INPUT, 2 * lane, size, size);
@@ -46,14 +46,14 @@ class TechFurnaceLayoutTest {
             float previousBottom = 57;
             for (int rowSize : rowSizes) {
                 float top = bankSlotY(OUTPUT, lane, size) - INSET;
-                if (lane > 0) assertEquals(3, top - previousBottom);
+                if (lane > 0) assertEquals(2, top - previousBottom);
                 else assertTrue(top > previousBottom);
                 assertEquals(outputLeft + outputRight,
                         left(OUTPUT, lane, size, size) + left(OUTPUT, lane + rowSize - 1, size, size) + FRAME);
                 for (int column = 0; column < rowSize; column++, lane++) {
                     assertEquals(top, bankSlotY(OUTPUT, lane, size) - INSET);
                     if (column > 0) {
-                        assertEquals(3, left(OUTPUT, lane, size, size) - left(OUTPUT, lane - 1, size, size) - FRAME);
+                        assertEquals(2, left(OUTPUT, lane, size, size) - left(OUTPUT, lane - 1, size, size) - FRAME);
                     }
                 }
                 previousBottom = top + FRAME;
