@@ -61,7 +61,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             Slot slot = menu.slots.get(i);
             if (!slot.isActive()) continue;
             var offset = TechFurnaceMenu.slotOffset(slot);
-            if (!offset.isZero()) graphics.pose().pushMatrix().translate(offset.x(), offset.y());
+            if (!offset.isZero()) graphics.pose().pushMatrix().translate(screenOffset(offset.x()), screenOffset(offset.y()));
             if (i == 3) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFF43D878);
             else if (i == 4) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFFFC844);
             else if (i == 5) specialSlot(graphics, slot.x - 1, slot.y - 1, 0xFFE83E3E);
@@ -121,9 +121,15 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
 
     private void sprite(GuiGraphics graphics, float x, int y, int u, int v, int w, int h) {
         int wholeX = (int) x;
-        if (x != wholeX) graphics.pose().pushMatrix().translate(x - wholeX, 0);
+        if (x != wholeX) graphics.pose().pushMatrix().translate(screenOffset(x - wholeX), 0);
         graphics.blit(RenderPipelines.GUI_TEXTURED, FURNACE_SPRITES, leftPos + wholeX, topPos + y, u, v, w, h, 256, 256);
         if (x != wholeX) graphics.pose().popMatrix();
+    }
+
+    // Align fills and textured quads to the same physical pixel at odd GUI scales.
+    private float screenOffset(float offset) {
+        int scale = minecraft.getWindow().getGuiScale();
+        return (int) (offset * scale) / (float) scale;
     }
 
     @Override protected void renderSlot(GuiGraphics graphics, Slot slot, int mouseX, int mouseY) {
@@ -132,7 +138,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             super.renderSlot(graphics, slot, mouseX, mouseY);
             return;
         }
-        graphics.pose().pushMatrix().translate(offset.x(), offset.y());
+        graphics.pose().pushMatrix().translate(screenOffset(offset.x()), screenOffset(offset.y()));
         if (slot == hoveredSlot) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_BACK, slot.x - 4, slot.y - 4, 24, 24);
         super.renderSlot(graphics, slot, mouseX, mouseY);
         if (slot == hoveredSlot) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_FRONT, slot.x - 4, slot.y - 4, 24, 24);
@@ -145,7 +151,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
                 Slot slot = menu.getSlot(index);
                 if (slot.x == x && slot.y == y && slot.isActive()) {
                     var offset = TechFurnaceMenu.slotOffset(slot);
-                    return super.isHovering(x, y, w, h, mouseX - offset.x(), mouseY - offset.y());
+                    return super.isHovering(x, y, w, h, mouseX - screenOffset(offset.x()), mouseY - screenOffset(offset.y()));
                 }
             }
         }
