@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.68" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.69" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -357,7 +357,7 @@ assert "int speed = SPEED[coreTier()]" in ENTITY
 
 # Empty appearance is pure black, bypasses emissive overlays and emits no redstone dust.
 assert "default -> 0xFF000000" in BLOCK
-assert "VISUAL_COLOR) == 0 || !state.getValue(COOKING)" in BLOCK
+assert "visualColor == 0 || !(state.getValue(COOKING) || state.getValue(GENERATING))" in BLOCK
 assert "!state.getValue(TechFurnaceBlock.CORE) || colorIndex == 0) return" in RENDERER
 assert "default -> 0xFF000000" in RENDERER
 assert sha(ASSETS / "textures/block/corner_neutral.png") == "abc58d5127d7cdf313beb9ec8ee839860a9c6bfbc48c8b8eb6a3f7d8bb63de6f"
@@ -492,9 +492,12 @@ for facing in ("north", "east", "south", "west"):
                     key = f"facing={facing},lit={lit},core={core},cooking={cooking},mode=0,visual_color={color}"
                     assert blockstates[key]["model"] == "fornalhastech:block/tech_furnace_base_animated"
 
-# The furnace emits only a localized reduced-size vanilla flame; no smoke.
+# Front flames and the shared top dust retain their original parameters.
 assert "ParticleTypes.SMOKE" not in BLOCK and "ParticleTypes.FLAME" not in BLOCK
 assert "ModParticles.TECH_FLAME.get()" in BLOCK
+assert BLOCK.count("level.addParticle(particle, x, y, z,") == 1
+assert "new DustParticleOptions(color, 0.55F)" in BLOCK
+assert "random.nextFloat() >= 0.7875F" in BLOCK
 assert "FlameParticle.Provider" in PROVIDER and "particle.scale(0.75F)" in PROVIDER
 assert "event.registerSpriteSet(ModParticles.TECH_FLAME.get(), TechFlameParticleProvider::new)" in CLIENT
 assert "ModParticles.TYPES.register(bus)" in (JAVA / "FornalhasTech.java").read_text()
@@ -502,6 +505,8 @@ assert json.loads((ASSETS / "particles/tech_flame.json").read_text()) == {"textu
 
 # The P control uses only neutral grayscale edges; other colored option frames remain separate.
 assert "neutralFrame(graphics,left+RETURN_X" in CUSTOM_GUI
+assert "int textureX = copper ? 12 : 12 + color * 23;" in CUSTOM_GUI
+assert "x, top+41, textureX, 41, 18, 18, 176, 89" in CUSTOM_GUI
 assert "menu.getAccentColor()" not in CUSTOM_GUI
 for color in ("0xFF101010", "0xFFF0F0F0", "0xFFB8B8B8", "0xFF555555", "0xFF777777"):
     assert color in CUSTOM_GUI

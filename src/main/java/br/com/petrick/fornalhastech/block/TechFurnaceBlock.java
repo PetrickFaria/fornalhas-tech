@@ -36,6 +36,7 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  public static final BooleanProperty LIT=BlockStateProperties.LIT;
  public static final BooleanProperty CORE=BooleanProperty.create("core");
  public static final BooleanProperty COOKING=BooleanProperty.create("cooking");
+ public static final BooleanProperty GENERATING=BooleanProperty.create("generating");
  public static final IntegerProperty MODE=IntegerProperty.create("mode",0,2);
  public static final IntegerProperty VISUAL_COLOR=IntegerProperty.create("visual_color",0,TechFurnaceEntity.COPPER_COLOR);
  public static final float CASING_INSET = 0.75F;
@@ -69,8 +70,8 @@ public class TechFurnaceBlock extends BaseEntityBlock {
   // Keep existing attachments supported when loading a world with the new casing.
   return Shapes.block();
  }
- public TechFurnaceBlock(Properties p){super(p);registerDefaultState(stateDefinition.any().setValue(FACING,Direction.NORTH).setValue(LIT,false).setValue(CORE,false).setValue(COOKING,false).setValue(MODE,0).setValue(VISUAL_COLOR,0));}
- @Override protected void createBlockStateDefinition(StateDefinition.Builder<net.minecraft.world.level.block.Block,BlockState> b){b.add(FACING,LIT,CORE,COOKING,MODE,VISUAL_COLOR);}
+ public TechFurnaceBlock(Properties p){super(p);registerDefaultState(stateDefinition.any().setValue(FACING,Direction.NORTH).setValue(LIT,false).setValue(CORE,false).setValue(COOKING,false).setValue(GENERATING,false).setValue(MODE,0).setValue(VISUAL_COLOR,0));}
+ @Override protected void createBlockStateDefinition(StateDefinition.Builder<net.minecraft.world.level.block.Block,BlockState> b){b.add(FACING,LIT,CORE,COOKING,GENERATING,MODE,VISUAL_COLOR);}
  @Nullable @Override public BlockState getStateForPlacement(BlockPlaceContext c){return defaultBlockState().setValue(FACING,c.getHorizontalDirection().getOpposite());}
  @Override public RenderShape getRenderShape(BlockState s){return RenderShape.MODEL;}
  public static int getTechnologyColor(int color) {
@@ -87,8 +88,9 @@ public class TechFurnaceBlock extends BaseEntityBlock {
  }
  @Override public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
   if (state.getValue(LIT)) spawnVanillaFurnaceParticles(state, level, pos, random);
-  if (state.getValue(VISUAL_COLOR) == 0 || !state.getValue(COOKING) || random.nextFloat() >= 0.7875F) return;
-  int color = getTechnologyColor(state.getValue(VISUAL_COLOR));
+  int visualColor = state.getValue(VISUAL_COLOR);
+  if (visualColor == 0 || !(state.getValue(COOKING) || state.getValue(GENERATING)) || random.nextFloat() >= 0.7875F) return;
+  int color = getTechnologyColor(visualColor);
   DustParticleOptions particle = new DustParticleOptions(color, 0.55F);
   double x = pos.getX() + 0.28 + random.nextDouble() * 0.44;
   double y = pos.getY() + 0.96 + random.nextDouble() * 0.12;

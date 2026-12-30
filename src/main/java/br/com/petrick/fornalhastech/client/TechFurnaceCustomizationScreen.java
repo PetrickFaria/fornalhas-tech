@@ -32,11 +32,12 @@ public class TechFurnaceCustomizationScreen extends Screen {
         for (int i = 0; i < SWATCHES.length; i++) {
             int color = SWATCHES[i];
             int x = swatchX(i);
-            if (color == TechFurnaceEntity.COPPER_COLOR) {
-                neutralFrame(graphics, x, top+41, 18, 18);
+            boolean copper = color == TechFurnaceEntity.COPPER_COLOR;
+            // The atlas has no copper swatch. Use the black swatch's bevel.
+            int textureX = copper ? 12 : 12 + color * 23;
+            graphics.blit(RenderPipelines.GUI_TEXTURED, TEX, x, top+41, textureX, 41, 18, 18, 176, 89);
+            if (copper) {
                 graphics.fill(x+1, top+42, x+17, top+58, TechFurnaceScreen.COLORS[color]);
-            } else {
-                graphics.blit(RenderPipelines.GUI_TEXTURED, TEX, x, top+41, 12+color*23, 41, 18, 18, 176, 89);
             }
             if (!TechFurnaceEntity.canUseColor(tier, color)) graphics.fill(x, top+41, x+18, top+59, 0xFF393939);
             if (color == menu.getVisualColorIndex()) frame(graphics,x,top+41,18,18,TechFurnaceScreen.COLORS[color]);

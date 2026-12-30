@@ -223,9 +223,11 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         boolean oldCore = state.getValue(TechFurnaceBlock.CORE);
         int mode = furnace.mode();
         boolean cooking = false;
+        boolean generating = false;
         boolean lit;
         if (furnace.isGenerating()) {
-            lit = furnace.generator.tick(server);
+            generating = furnace.generator.tick(server);
+            lit = generating;
         } else {
             furnace.flushMineralBonus();
             cooking = furnace.cook(server, recipeType(mode));
@@ -236,6 +238,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         BlockState visual = state.setValue(TechFurnaceBlock.LIT, lit)
                 .setValue(TechFurnaceBlock.CORE, core)
                 .setValue(TechFurnaceBlock.COOKING, cooking)
+                .setValue(TechFurnaceBlock.GENERATING, generating)
                 .setValue(TechFurnaceBlock.MODE, mode)
                 .setValue(TechFurnaceBlock.VISUAL_COLOR, furnace.effectiveVisualColor());
         if (!visual.equals(state)) level.setBlock(pos, visual, 3);
