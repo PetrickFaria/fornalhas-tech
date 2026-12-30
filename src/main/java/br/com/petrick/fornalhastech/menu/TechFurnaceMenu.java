@@ -28,6 +28,7 @@ import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.SLOT_CO
 import static br.com.petrick.fornalhastech.blockentity.TechFurnaceEntity.UPGRADE_SLOT;
 
 public class TechFurnaceMenu extends AbstractContainerMenu {
+    public static final int FUEL_MENU_SLOT = 1;
     private final Container furnace;
     private final Level level;
     private final BlockPos pos;
@@ -63,11 +64,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         addSlot(new ModeSlot(container, 0, INPUT_X, INPUT_Y, false) {
             @Override public boolean mayPlace(ItemStack stack) { return isActive() && !isComponent(stack); }
         });
-        addSlot(new Slot(container, 1, INPUT_X, FUEL_Y) {
-            @Override public boolean mayPlace(ItemStack stack) {
-                return isFuel(stack);
-            }
-        });
+        addSlot(createFuelSlot(FUEL_Y));
         addSlot(new ModeSlot(container, 2, OUTPUT_X, OUTPUT_Y, false) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public void onTake(Player player, ItemStack stack) {
@@ -87,7 +84,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) { return TechUpgradeItem.of(stack) != null; }
         });
-        addSlot(new ModeSlot(container, CHARGE_SLOT, CHARGE_X, FUEL_Y, true) {
+        addSlot(new ModeSlot(container, CHARGE_SLOT, CHARGE_X, GENERATOR_SLOT_Y, true) {
             @Override public int getMaxStackSize() { return 1; }
             @Override public boolean mayPlace(ItemStack stack) {
                 return isActive() && TechFurnaceEntity.isRechargeable(stack);
@@ -101,6 +98,24 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
         }
         for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, INVENTORY_X + col * 18, HOTBAR_Y));
         for (int i = 0; i < 10; i++) addDataSlot(dataSlot(i));
+    }
+
+    private Slot createFuelSlot(int y) {
+        return new Slot(furnace, FUEL_MENU_SLOT, INPUT_X, y) {
+            @Override public boolean mayPlace(ItemStack stack) {
+                return isFuel(stack);
+            }
+        };
+    }
+
+    /** Move the client slot without adding another inventory entry or changing its network index. */
+    public void updateFuelSlotPosition() {
+        int y = isGenerating() ? GENERATOR_SLOT_Y : FUEL_Y;
+        if (getSlot(FUEL_MENU_SLOT).y != y) {
+            Slot positioned = createFuelSlot(y);
+            positioned.index = FUEL_MENU_SLOT;
+            slots.set(FUEL_MENU_SLOT, positioned);
+        }
     }
 
     private class ModeSlot extends Slot {

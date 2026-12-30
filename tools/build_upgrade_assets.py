@@ -68,6 +68,21 @@ def center_texture(image, extent):
     return centered
 
 
+def add_energy_grille(frame, center):
+    frame = frame.copy()
+    center = center.copy()
+    # The 20 remaining pixels in each axis form openings of 7, 6 and 7 pixels.
+    shades = {11: 231, 12: 186, 19: 186, 20: 231}
+    for y in range(4, 28):
+        for x in range(4, 28):
+            shade = max(shades.get(x, 0), shades.get(y, 0))
+            if shade:
+                frame.putpixel((x, y), (shade, shade, shade, 255))
+                # Keep the two generated model layers disjoint, including at the intersections.
+                center.putpixel((x, y), (0, 0, 0, 0))
+    return frame, center
+
+
 def build_sprites(client_jar):
     with ZipFile(client_jar) as client:
         frame = resize_frame(read_texture(client, "item/item_frame"))
@@ -78,8 +93,11 @@ def build_sprites(client_jar):
         }
 
     item_textures = TEXTURES / "item"
+    generator_frame, contents["generator"] = add_energy_grille(frame, contents["generator"])
     frame.save(item_textures / "upgrade_frame.png", optimize=True)
+    generator_frame.save(item_textures / "upgrade_generator_frame.png", optimize=True)
     for category, center in contents.items():
+        frame_name = "upgrade_generator_frame" if category == "generator" else "upgrade_frame"
         center.save(item_textures / f"upgrade_center_{category}.png", optimize=True)
         for tier, (_, _, _, tint) in TIERS.items():
             identifier = f"upgrade_{category}_{tier}"
@@ -94,30 +112,32 @@ def build_sprites(client_jar):
             })
             write_json(ASSETS / "models/item" / f"{identifier}.json", {
                 "parent": "minecraft:item/generated",
-                "textures": {"layer0": "fornalhastech:item/upgrade_frame",
+                "textures": {"layer0": f"fornalhastech:item/{frame_name}",
                              "layer1": f"fornalhastech:item/upgrade_center_{category}"},
             })
-    return frame, contents
+    return frame, generator_frame, contents
 
 
-def build_sheet(destination, frame, contents):
-    sheet = Image.new("RGB", (1120, 696), "#172129")
+def build_sheet(destination, frame, generator_frame, contents):
+    sheet = Image.new("RGB", (1120, 153 + 181 * len(contents)), "#172129")
     draw = ImageDraw.Draw(sheet)
     heading = ImageFont.truetype("DejaVuSans-Bold.ttf", 27)
     label = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
     small = ImageFont.truetype("DejaVuSans.ttf", 15)
-    draw.text((27, 20), "Aprimoradores Tech", font=heading, fill="#F0F4F6")
+    title = "Aprimoradores de Geração Energética" if len(contents) == 1 else "Aprimoradores Tech"
+    draw.text((27, 20), title, font=heading, fill="#F0F4F6")
     draw.text((28, 59), "Sprites de 32 × 32 px · Ampliação 4× e tamanho de slot de 16 px",
               font=small, fill="#B9C8D0")
     for column, (material, _, _, _) in enumerate(TIERS.values()):
         draw.text((237 + column * 191, 108), material, font=label, fill="#E0E9EC", anchor="mt")
     for row, (category, center) in enumerate(contents.items()):
+        category_frame = generator_frame if category == "generator" else frame
         top = 145 + 181 * row
         draw.text((18, top + 68), ROW_LABELS[category], font=small, fill="#E0E9EC")
         for column, (_, _, _, color) in enumerate(TIERS.values()):
             x = 173 + 191 * column
             rgb = (color >> 16, (color >> 8) & 255, color & 255)
-            colored = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (*rgb, 255)))
+            colored = ImageChops.multiply(category_frame, Image.new("RGBA", category_frame.size, (*rgb, 255)))
             sprite = Image.alpha_composite(colored, center)
             draw.rectangle((x, top, x + 127, top + 127), fill="#2A343C")
             large = sprite.resize((128, 128), NEAREST)
@@ -164,7 +184,7 @@ def build_items():
         "tooltip.fornalhastech.upgrade.mineral": "%s%% chance of an extra ingot from raw ore.",
         "tooltip.fornalhastech.upgrade.generator": "Enables generator mode. Capacity: %s FE.",
         "container.fornalhastech.generator": "Redstone Energy Generator",
-        "container.fornalhastech.generator.energy": "%s / %s FE",
+        "container.fornalhastech.generator.energy": "%s / %s ER",
     })
     write_json(lang_dir / "pt_br.json", pt)
     write_json(lang_dir / "en_us.json", en)
@@ -209,11 +229,14 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("client_jar", type=Path, help="Local Minecraft 1.21.11 client JAR")
     parser.add_argument("--sheet", type=Path, help="Optional PNG showing the 15 items")
+    parser.add_argument("--generator-sheet", type=Path, help="Optional PNG showing the five generator items")
     parser.add_argument("--sprites-only", action="store_true", help="Skip recipe, translation and front panel generation")
     args = parser.parse_args()
-    frame, contents = build_sprites(args.client_jar)
+    frame, generator_frame, contents = build_sprites(args.client_jar)
     if args.sheet:
-        build_sheet(args.sheet, frame, contents)
+        build_sheet(args.sheet, frame, generator_frame, contents)
+    if args.generator_sheet:
+        build_sheet(args.generator_sheet, frame, generator_frame, {"generator": contents["generator"]})
     if not args.sprites_only:
         build_items()
         build_fronts()

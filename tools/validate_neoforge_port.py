@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.60" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.61" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -520,11 +520,22 @@ assert "FIRE_PASSES = new RenderType[5]" in RENDERER
 # carried-item rendering. The foreground only schedules the tooltip.
 screen = (JAVA / "client/TechFurnaceScreen.java").read_text()
 background = screen.split("protected void renderBg(", 1)[1].split("private void sprite(", 1)[0]
-for x, y in (("INPUT_X", "INPUT_Y"), ("INPUT_X", "FUEL_Y"), ("OUTPUT_X", "OUTPUT_Y")):
+for x, y in (("INPUT_X", "INPUT_Y"), ("fuel.x", "fuel.y"),
+             ("OUTPUT_X", "OUTPUT_Y"), ("CHARGE_X", "GENERATOR_SLOT_Y")):
     border = f"frame(graphics, {x} - 1, {y} - 1, 18, 18, color);"
     assert background.index("else nativeSlot(") < background.index(border)
-assert re.search(r"void render\(GuiGraphics [^)]*\)\s*\{\s*"
-                 r"super\.render\([^;]+;\s*renderTooltip\([^;]+;\s*\}", screen)
+render = screen.split("void render(GuiGraphics", 1)[1].split("void renderBackground(", 1)[0]
+assert render.index("super.render(") < render.index("renderTooltip(")
+
+layout = (JAVA / "menu/TechFurnaceLayout.java").read_text()
+pixels = {name: int(value) for name, value in re.findall(r"(\w+) = (\d+)", layout)}
+assert pixels["INPUT_X"] + 8 + pixels["CHARGE_X"] + 8 == pixels["WIDTH"]
+assert pixels["GENERATOR_ARROW_X"] + 12 == pixels["WIDTH"] // 2
+assert 58 < pixels["GENERATOR_SLOT_Y"] < pixels["FUEL_Y"]
+assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
+        < pixels["ENERGY_BAR_Y"] + pixels["ENERGY_BAR_HEIGHT"]
+        < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
+        < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
 
 # Only held display contexts opt into the 3D model.
 hands = {"firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand"}
@@ -622,6 +633,21 @@ assert all(r == g == b for r, g, b, a in frame if a)
 for y, x in product(range(32), repeat=2):
     assert frame[y * 32 + x][3] == (0 if 4 <= x < 28 and 4 <= y < 28 else 255)
 
+size, generator_frame = rgba_png(item_textures / "upgrade_generator_frame.png")
+assert size == (32, 32)
+bars = {11, 12, 19, 20}
+grille = {y * 32 + x for x, y in product(range(4, 28), repeat=2) if x in bars or y in bars}
+assert len(grille) == 176
+for index, pixel in enumerate(generator_frame):
+    if index not in grille:
+        assert pixel == frame[index]
+        continue
+    x, y = index % 32, index // 32
+    r, g, b, a = pixel
+    assert r == g == b and a == 255
+    assert pixel == generator_frame[y * 32 + 31 - x] == generator_frame[(31 - y) * 32 + x]
+assert len({generator_frame[index] for index in grille}) == 2
+
 center_bounds = {"fuel": (7, 7, 25, 25), "mineral": (7, 8, 25, 24), "generator": (4, 4, 28, 28)}
 tints = {"iron": 0xF2F3F6, "gold": 0xFFCC53, "emerald": 0x5BD481, "diamond": 0x66DEEE, "netherite": 0x82746D}
 for category, bounds in center_bounds.items():
@@ -631,12 +657,15 @@ for category, bounds in center_bounds.items():
     xs, ys = zip(*opaque)
     assert (min(xs), min(ys), max(xs) + 1, max(ys) + 1) == bounds
     if category == "generator":
-        assert len(opaque) == 24 * 24
+        assert {y * 32 + x for x, y in opaque} == {
+            y * 32 + x for x, y in product(range(4, 28), repeat=2)
+        } - grille
     for tier, tint in tints.items():
         identifier = f"upgrade_{category}_{tier}"
         model = json.loads((ASSETS / f"models/item/{identifier}.json").read_text())
+        frame_name = "upgrade_generator_frame" if category == "generator" else "upgrade_frame"
         assert model == {"parent": "minecraft:item/generated",
-                         "textures": {"layer0": "fornalhastech:item/upgrade_frame",
+                         "textures": {"layer0": f"fornalhastech:item/{frame_name}",
                                       "layer1": f"fornalhastech:item/upgrade_center_{category}"}}
         item = json.loads((ASSETS / f"items/{identifier}.json").read_text())["model"]
         assert item["model"] == f"fornalhastech:item/{identifier}"

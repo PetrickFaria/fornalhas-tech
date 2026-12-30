@@ -18,5 +18,5 @@
   "tooltip.fornalhastech.upgrade.mineral": "%s%% chance of an extra ingot from raw ore.",
   "tooltip.fornalhastech.upgrade.generator": "Enables generator mode. Capacity: %s FE.",
   "container.fornalhastech.generator": "Redstone Energy Generator",
-  "container.fornalhastech.generator.energy": "%s / %s FE"
+  "container.fornalhastech.generator.energy": "%s / %s ER"
 }
