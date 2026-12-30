@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.64" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.65" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -535,10 +535,16 @@ assert (pixels["GENERATOR_SLOT_Y"] + 17 < pixels["ENERGY_BAR_Y"]
         < pixels["ENERGY_LABEL_Y"] < pixels["ENERGY_LABEL_Y"] + 9
         < pixels["INVENTORY_TITLE_Y"] < pixels["INVENTORY_Y"])
 
-assert pixels["BANK_LABEL_Y"] + 8 < pixels["BANK_ARROW_Y"] - pixels["SLOT_STEP"]
-assert pixels["BANK_ARROW_Y"] + pixels["SLOT_STEP"] + 17 <= 123
-assert pixels["BANK_INPUT_CENTER"] + 3 * pixels["SLOT_STEP"] + 9 < pixels["BANK_ARROW_X"]
-assert pixels["BANK_ARROW_X"] + 24 < pixels["BANK_OUTPUT_CENTER"] - pixels["SLOT_STEP"] - 9
+assert pixels["SLOT_STEP"] - pixels["SLOT_FRAME"] >= 3
+assert "container.fornalhastech.storage.input" not in screen
+assert "container.fornalhastech.storage.output" not in screen
+indicator_size, indicator_pixels = rgba_png(ASSETS / "textures/gui/furnace_indicators.png")
+for u, v in ((79, 34), (176, 14)):
+    columns = [x for x in range(24) if any(
+        indicator_pixels[(v + y) * indicator_size[0] + u + x][3] for y in range(16))]
+    assert min(columns) == 1 and max(columns) == 22
+    assert pixels["ARROW_TRANSPARENT_EDGE"] == min(columns)
+    assert pixels["ARROW_VISIBLE_WIDTH"] == max(columns) - min(columns) + 1
 
 # Only held display contexts opt into the 3D model.
 hands = {"firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand"}

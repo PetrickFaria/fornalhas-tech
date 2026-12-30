@@ -79,13 +79,14 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
             return;
         }
 
-        boolean expanded = menu.storageSlots(FurnaceSlots.INPUT) > 1;
-        int arrowX = expanded ? BANK_ARROW_X : ARROW_X;
+        int inputSize = menu.storageSlots(FurnaceSlots.INPUT);
+        boolean expanded = inputSize > 1;
+        int arrowX = expanded ? bankArrowX(inputSize) : ARROW_X;
         int arrowY = expanded ? BANK_ARROW_Y : ARROW_Y;
         int flameRows = menu.getBurnProgress();
         int activeFuelLane = menu.getActiveFuelLane();
         for (int lane = 0; lane < menu.storageSlots(FurnaceSlots.FUEL); lane++) {
-            int fireX = expanded ? bankSlotX(FurnaceSlots.FUEL, lane, menu.storageSlots(FurnaceSlots.FUEL)) + 1 : FIRE_X;
+            int fireX = expanded ? menu.getSlot(FurnaceSlots.index(FurnaceSlots.FUEL, lane)).x + 1 : FIRE_X;
             int fireY = expanded ? BANK_FIRE_Y : FIRE_Y;
             sprite(graphics, fireX, fireY, 56, 36, 14, 14);
             if (lane == activeFuelLane && flameRows > 0) sprite(graphics, fireX, fireY + 14 - flameRows,
@@ -153,10 +154,6 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
                     energyNumbers.format(menu.getStoredEnergy()), energyNumbers.format(menu.getEnergyCapacity()));
             graphics.drawString(font, energy, (imageWidth - font.width(energy)) / 2, ENERGY_LABEL_Y, 0xFF581420, false);
         }
-        if (menu.storageSlots(FurnaceSlots.INPUT) > 1) {
-            drawBankLabel(graphics, BANK_INPUT_CENTER, "container.fornalhastech.storage.input");
-            drawBankLabel(graphics, BANK_OUTPUT_CENTER, "container.fornalhastech.storage.output");
-        }
         graphics.drawString(font, Component.translatable("container.inventory"), INVENTORY_X, INVENTORY_TITLE_Y, 0xFF33383B, false);
     }
 
@@ -168,11 +165,6 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         var withWarning = new ArrayList<>(tooltip);
         withWarning.add(Component.translatable("container.fornalhastech.storage.empty_slots").withStyle(ChatFormatting.YELLOW));
         return withWarning;
-    }
-
-    private void drawBankLabel(GuiGraphics graphics, int center, String key) {
-        Component label = Component.translatable(key);
-        graphics.drawString(font, label, center - font.width(label) / 2, BANK_LABEL_Y, 0xFF33383B, false);
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

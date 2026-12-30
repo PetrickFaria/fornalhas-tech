@@ -154,7 +154,7 @@ public class TechFurnaceMenu extends AbstractContainerMenu {
                 default -> OUTPUT_Y;
             };
             if (inputSize > 1 && lane < storageSlots(group)) {
-                x = bankSlotX(group, lane, storageSlots(group));
+                x = bankSlotX(group, lane, storageSlots(group), inputSize);
                 y = bankSlotY(group, lane, storageSlots(group));
             }
             Slot current = getSlot(index);
