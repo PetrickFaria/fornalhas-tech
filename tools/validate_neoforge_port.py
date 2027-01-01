@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.70" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.71" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the

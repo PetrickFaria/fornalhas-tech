@@ -7,7 +7,7 @@ public class FuelWorkTest {
 
     public static void main(String[] args) {
         int[] tiers = {0, 1, 7, 2, 3, 4, 5, 6};
-        int[] multipliers = {1, 2, 5, 10, 15, 20, 25, 50};
+        int[] multipliers = {1, 2, 3, 5, 10, 15, 20, 25};
         for (int index = 0; index < tiers.length; index++) {
             int multiplier = FuelWork.speedMultiplier(tiers[index]);
             check(multiplier == multipliers[index], "Core speed for tier " + tiers[index]);

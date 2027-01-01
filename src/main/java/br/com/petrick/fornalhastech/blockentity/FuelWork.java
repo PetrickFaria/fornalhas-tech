@@ -4,7 +4,7 @@ package br.com.petrick.fornalhastech.blockentity;
 public final class FuelWork {
     public static final int WORK_PER_TICK = 2;
     // The persisted core IDs put copper (7) after netherite (6).
-    private static final int[] SPEED_MULTIPLIERS = {1, 2, 10, 15, 20, 25, 50, 5};
+    private static final int[] SPEED_MULTIPLIERS = {1, 2, 5, 10, 15, 20, 25, 3};
 
     private FuelWork() {}
 

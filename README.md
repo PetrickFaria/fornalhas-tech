@@ -1,6 +1,6 @@
 # Fornalhas Tech
 
-Esta branch fornece o Fornalhas Tech **1.0.70** para **Minecraft Java 1.21.11**, **NeoForge 21.11.48** e **Java 21**. O Mod ID é `fornalhastech`.
+Esta branch fornece o Fornalhas Tech **1.0.71** para **Minecraft Java 1.21.11**, **NeoForge 21.11.48** e **Java 21**. O Mod ID é `fornalhastech`.
 
 A migração parte do código da versão 1.0.41 publicada para Minecraft 1.19.2, no commit `dc7c9045ac413cf7016282c80c0ecd55bac5fedb`. A linha Forge 43.5.0 permanece em `main`.
 
@@ -10,7 +10,7 @@ Instale o NeoForge 21.11.48 para o Minecraft Java 1.21.11 e coloque o JAR em `mo
 
 - A Fornalha Tech começa com um slot para cada grupo de processamento: entrada, combustível e saída. Núcleo, especialização e aprimorador aceitam um item por slot. O modo gerador oferece um slot de carga.
 - Há sete Núcleos Tech, dois módulos e 24 aprimoradores. Os módulos selecionam fundição em alto-forno ou defumação. Os aprimoradores oferecem economia de combustível, chance de lingote adicional, expansão de armazenamento ou geração de Energia Redstônica compatível com Forge Energy. [Receitas, níveis e valores energéticos](docs/aprimoradores-1.0.59.md).
-- Os multiplicadores de processamento são 1× sem núcleo, 2× com Base, 5× com Cobre, 10× com Ferro, 15× com Ouro, 20× com Esmeralda, 25× com Diamante e 50× com Netherita. O multiplicador se aplica à duração nativa da receita do modo escolhido. O trabalho restante no tick passa para a próxima receita elegível. Quando o processamento pausa, o combustível restante fica reservado.
+- Os multiplicadores de processamento são 1× sem núcleo, 2× com Base, 3× com Cobre, 5× com Ferro, 10× com Ouro, 15× com Esmeralda, 20× com Diamante e 25× com Netherita. O multiplicador se aplica à duração nativa da receita do modo escolhido. O trabalho restante no tick passa para a próxima receita elegível. Quando o processamento pausa, o combustível restante fica reservado.
 - Os aprimoradores de armazenamento ampliam a entrada e a saída para 2 a 7 slots e o combustível para 1 a 3 slots. Esvazie os slots que seriam fechados antes de retirar o aprimorador ou trocar por um nível menor.
 - Use o botão **P** para escolher uma cor desbloqueada pelo núcleo. Persistem o inventário, o progresso, o combustível, a experiência acumulada e a cor selecionada. Os comparadores, o sinal de processamento e a automação de itens mantêm seu papel.
 - A troca de núcleo conserva uma cor escolhida se ela continuar desbloqueada e usa a cor do novo núcleo quando a seleção é automática ou deixa de ser permitida.
@@ -28,7 +28,7 @@ Faça uma cópia do mundo 1.19.2 antes de abri-lo na versão nova. O carregament
 python3 tools/validate_neoforge_port.py
 ```
 
-O JAR fica em `build/libs/fornalhas-tech-1.0.70.jar`. O build usa o Gradle Wrapper 9.2.1 com checksum fixo. O GitHub Actions roda o build e as verificações de recursos com Java 21.
+O JAR fica em `build/libs/fornalhas-tech-1.0.71.jar`. O build usa o Gradle Wrapper 9.2.1 com checksum fixo. O GitHub Actions roda o build e as verificações de recursos com Java 21.
 
 `./gradlew test` carrega as receitas com o ambiente de testes do NeoForge e verifica as 34 receitas, a migração de pilhas legadas, os níveis de aprimoramento, as tags de minério bruto e lingote, a persistência e as transações da automação. O validador de recursos verifica as dimensões e o relevo dos cubos, as máscaras, os quadros, os modelos dos itens e a preservação das texturas.
 
