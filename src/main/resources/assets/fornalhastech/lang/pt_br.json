@@ -51,6 +51,7 @@
   "item.fornalhastech.upgrade_storage_netherite": "Aprimorador de Armazenamento (Netherita)",
   "tooltip.fornalhastech.upgrade.storage": "Entrada: %s · Combustível: %s · Saída: %s",
   "tooltip.fornalhastech.cooking_speed": "Velocidade de processamento: %s×",
+  "tooltip.fornalhastech.cooking_speed.half": "Velocidade de processamento: %s,5×",
   "container.fornalhastech.storage.fuel": "Combustível",
   "container.fornalhastech.storage.input": "Entrada",
   "container.fornalhastech.storage.output": "Saída",

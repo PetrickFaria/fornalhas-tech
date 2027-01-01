@@ -7,15 +7,15 @@ public class FuelWorkTest {
 
     public static void main(String[] args) {
         int[] tiers = {0, 1, 7, 2, 3, 4, 5, 6};
-        int[] multipliers = {1, 2, 3, 5, 10, 15, 20, 25};
+        int[] speeds = {2, 4, 7, 10, 20, 30, 40, 50};
         for (int index = 0; index < tiers.length; index++) {
-            int multiplier = FuelWork.speedMultiplier(tiers[index]);
-            check(multiplier == multipliers[index], "Core speed for tier " + tiers[index]);
-            verifyYield(multiplier, 200, 100, 8, 0);
-            verifyYield(multiplier, 100, 100, 16, 0);
-            verifyYield(multiplier, 200, 50, 16, 0);
-            verifyYield(multiplier, 137, 100, 11, 93);
-            verifyYield(multiplier, 3, 100, 533, 1);
+            int speed = FuelWork.workPerTick(tiers[index]);
+            check(speed == speeds[index], "Core speed in half ticks for tier " + tiers[index]);
+            verifyYield(speed, 200, 100, 8, 0);
+            verifyYield(speed, 100, 100, 16, 0);
+            verifyYield(speed, 200, 50, 16, 0);
+            verifyYield(speed, 137, 100, 11, 93);
+            verifyYield(speed, 3, 100, 533, 1);
         }
         check(FuelWork.halfTicks(Integer.MAX_VALUE) == 4_294_967_294L, "Recipe duration overflowed");
         check(FuelWork.step(100, 4_294_967_293L, 4_294_967_294L) == 1, "Overflow at last step");
@@ -23,8 +23,7 @@ public class FuelWorkTest {
         System.out.println("PASS: 8 core speeds, exact single-coal yield, fuel-efficiency discount, short recipes, work carry and overflow.");
     }
 
-    private static void verifyYield(int multiplier, int time, int cost, int expectedItems, int expectedProgress) {
-        int speed = multiplier * FuelWork.WORK_PER_TICK;
+    private static void verifyYield(int speed, int time, int cost, int expectedItems, int expectedProgress) {
         long total = FuelWork.halfTicks(time);
         long fuel = FuelWork.halfTicks(1600) * 100;
         long progress = 0;

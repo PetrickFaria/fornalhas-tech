@@ -21,6 +21,7 @@
   "item.fornalhastech.upgrade_storage_netherite": "Netherite Storage Upgrade",
   "tooltip.fornalhastech.upgrade.storage": "Input: %s · Fuel: %s · Output: %s",
   "tooltip.fornalhastech.cooking_speed": "Processing speed: %s×",
+  "tooltip.fornalhastech.cooking_speed.half": "Processing speed: %s.5×",
   "container.fornalhastech.storage.fuel": "Fuel",
   "container.fornalhastech.storage.input": "Input",
   "container.fornalhastech.storage.output": "Output",

@@ -18,7 +18,10 @@ public final class TechCoreItem extends Item {
     }
 
     public static MutableComponent speedTooltip(int coreTier) {
-        return Component.translatable("tooltip.fornalhastech.cooking_speed", FuelWork.speedMultiplier(coreTier));
+        int work = FuelWork.workPerTick(coreTier);
+        String key = work % FuelWork.WORK_PER_TICK == 0
+                ? "tooltip.fornalhastech.cooking_speed" : "tooltip.fornalhastech.cooking_speed.half";
+        return Component.translatable(key, work / FuelWork.WORK_PER_TICK);
     }
 
     @Override

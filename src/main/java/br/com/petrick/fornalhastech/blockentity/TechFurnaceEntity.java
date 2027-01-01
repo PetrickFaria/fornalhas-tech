@@ -245,7 +245,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private boolean cook(ServerLevel level, RecipeType<? extends AbstractCookingRecipe> type) {
         CookingJob job = findJob(level, type);
-        int budget = FuelWork.speedMultiplier(coreTier()) * FuelWork.WORK_PER_TICK;
+        int budget = FuelWork.workPerTick(coreTier());
         int cost = fuelCost();
         boolean progressed = false;
         while (job != null && budget > 0) {
