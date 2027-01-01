@@ -1,6 +1,6 @@
 # Aprimoradores Tech e Energia Redstônica
 
-Fornalhas Tech 1.0.69 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
+Fornalhas Tech 1.0.70 para Minecraft 1.21.11, NeoForge 21.11.48 e Java 21.
 
 ## Níveis
 

@@ -1,6 +1,7 @@
 package br.com.petrick.fornalhastech.registry;
 
 import br.com.petrick.fornalhastech.FornalhasTech;
+import br.com.petrick.fornalhastech.item.TechCoreItem;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem.Category;
 import br.com.petrick.fornalhastech.item.TechUpgradeItem.Tier;
@@ -19,13 +20,13 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(FornalhasTech.MODID);
     public static final DeferredItem<BlockItem> TECH_FURNACE_ITEM = ITEMS.registerSimpleBlockItem(ModBlocks.TECH_FURNACE);
-    public static final DeferredItem<Item> CORE_BASE = ITEMS.registerSimpleItem("core_base");
-    public static final DeferredItem<Item> CORE_COPPER = ITEMS.registerSimpleItem("core_copper");
-    public static final DeferredItem<Item> CORE_IRON = ITEMS.registerSimpleItem("core_iron");
-    public static final DeferredItem<Item> CORE_GOLD = ITEMS.registerSimpleItem("core_gold");
-    public static final DeferredItem<Item> CORE_EMERALD = ITEMS.registerSimpleItem("core_emerald");
-    public static final DeferredItem<Item> CORE_DIAMOND = ITEMS.registerSimpleItem("core_diamond");
-    public static final DeferredItem<Item> CORE_NETHERITE = ITEMS.registerSimpleItem("core_netherite");
+    public static final DeferredItem<Item> CORE_BASE = ITEMS.registerItem("core_base", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_COPPER = ITEMS.registerItem("core_copper", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_IRON = ITEMS.registerItem("core_iron", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_GOLD = ITEMS.registerItem("core_gold", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_EMERALD = ITEMS.registerItem("core_emerald", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_DIAMOND = ITEMS.registerItem("core_diamond", TechCoreItem::new);
+    public static final DeferredItem<Item> CORE_NETHERITE = ITEMS.registerItem("core_netherite", TechCoreItem::new);
     public static final DeferredItem<Item> MODULE_BLAST_FURNACE = ITEMS.registerItem("module_blast_furnace", FurnaceModuleItem::new);
     public static final DeferredItem<Item> MODULE_SMOKER = ITEMS.registerItem("module_smoker", FurnaceModuleItem::new);
 

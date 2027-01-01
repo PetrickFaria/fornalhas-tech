@@ -50,6 +50,7 @@
   "item.fornalhastech.upgrade_storage_diamond": "Aprimorador de Armazenamento (Diamante)",
   "item.fornalhastech.upgrade_storage_netherite": "Aprimorador de Armazenamento (Netherita)",
   "tooltip.fornalhastech.upgrade.storage": "Entrada: %s · Combustível: %s · Saída: %s",
+  "tooltip.fornalhastech.cooking_speed": "Velocidade de processamento: %s×",
   "container.fornalhastech.storage.fuel": "Combustível",
   "container.fornalhastech.storage.input": "Entrada",
   "container.fornalhastech.storage.output": "Saída",

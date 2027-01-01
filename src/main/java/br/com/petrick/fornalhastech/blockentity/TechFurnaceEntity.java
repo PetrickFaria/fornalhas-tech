@@ -194,9 +194,6 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         };
     }
 
-    // Existing core progression values are retained as cooking-speed multipliers.
-    private static final int[] SPEED = {2, 4, 6, 10, 14, 18, 22, 5};
-
     private boolean checkedIdleLight;
 
     public TechFurnaceEntity(BlockPos pos, BlockState state) {
@@ -231,7 +228,7 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
         } else {
             furnace.flushMineralBonus();
             cooking = furnace.cook(server, recipeType(mode));
-            lit = furnace.fuelUnits >= furnace.fuelCost();
+            lit = cooking;
         }
 
         boolean core = furnace.coreTier() > 0;
@@ -248,56 +245,50 @@ public class TechFurnaceEntity extends BlockEntity implements WorldlyContainer, 
 
     private boolean cook(ServerLevel level, RecipeType<? extends AbstractCookingRecipe> type) {
         CookingJob job = findJob(level, type);
-        int speed = SPEED[coreTier()];
-        if (job == null) {
-            // Keep the existing burn behavior when there is no usable recipe or output space.
-            fuelUnits = Math.max(0, fuelUnits - speed * FUEL_PER_WORK);
-            cook = 0;
-            cookingRecipe = null;
-            return false;
-        }
-
-        Identifier recipeId = job.recipe().id().identifier();
-        if (inputLane != job.lane() || (cookingRecipe != null && !cookingRecipe.equals(recipeId))) cook = 0;
-        inputLane = job.lane();
-        cookingRecipe = recipeId;
-        AbstractCookingRecipe recipe = job.recipe().value();
-        var upgrade = upgrade();
+        int budget = FuelWork.speedMultiplier(coreTier()) * FuelWork.WORK_PER_TICK;
         int cost = fuelCost();
-        cookTotal = FuelWork.halfTicks(Math.max(1, recipe.cookingTime()));
-        int budget = FuelWork.step(speed, cook, cookTotal);
-        int progressed = 0;
-        while (budget > 0) {
-            if (fuelUnits < cost && !startBurning(type)) break;
-            int used = (int) Math.min(budget, fuelUnits / cost);
+        boolean progressed = false;
+        while (job != null && budget > 0) {
+            Identifier recipeId = job.recipe().id().identifier();
+            if (inputLane != job.lane() || (cookingRecipe != null && !cookingRecipe.equals(recipeId))) cook = 0;
+            inputLane = job.lane();
+            cookingRecipe = recipeId;
+            cookTotal = FuelWork.halfTicks(Math.max(1, job.recipe().value().cookingTime()));
+
+            int work = FuelWork.step(budget, cook, cookTotal);
+            if (work > 0 && fuelUnits < cost && !startBurning(type)) break;
+            int used = (int) Math.min(work, fuelUnits / cost);
             fuelUnits -= (long) used * cost;
             cook += used;
-            progressed += used;
+            progressed |= used > 0;
             budget -= used;
-        }
 
-        if (cook >= cookTotal) {
-            ItemStack input = items.get(FurnaceSlots.index(INPUT, inputLane));
-            // Save an unplaced bonus as a stack so it never rolls twice.
-            boolean duplicate = upgrade != null && upgrade.category() == Category.MINERAL
-                    && mineralBonusEligible(input, job.result()) && level.getRandom().nextInt(100) < upgrade.percent();
-            insertOutput(job.result());
-            input.shrink(1);
-            if (duplicate) {
-                mineralBonus = job.result().copy();
-                flushMineralBonus();
+            if (cook >= cookTotal) {
+                finishJob(level, job);
+                // The next output might have filled a lane, so check space again before spending work.
+                job = budget > 0 ? findJob(level, type) : null;
             }
-            cook = 0;
-            cookingRecipe = null;
-            inputLane = (inputLane + 1) % storageSlots(INPUT);
-            pendingExperience += recipe.experience();
-            setChanged();
-        } else if (progressed == 0 && cook > 0) {
-            cook = Math.max(0, cook - FuelWork.halfTicks(2));
         }
+        return progressed;
+    }
 
-        if (fuelUnits < cost && findJob(level, type) != null) startBurning(type);
-        return progressed > 0;
+    private void finishJob(ServerLevel level, CookingJob job) {
+        ItemStack input = items.get(FurnaceSlots.index(INPUT, job.lane()));
+        var upgrade = upgrade();
+        // Save an unplaced bonus as a stack so it never rolls twice.
+        boolean duplicate = upgrade != null && upgrade.category() == Category.MINERAL
+                && mineralBonusEligible(input, job.result()) && level.getRandom().nextInt(100) < upgrade.percent();
+        insertOutput(job.result());
+        input.shrink(1);
+        if (duplicate) {
+            mineralBonus = job.result().copy();
+            flushMineralBonus();
+        }
+        cook = 0;
+        cookingRecipe = null;
+        inputLane = (inputLane + 1) % storageSlots(INPUT);
+        pendingExperience += job.recipe().value().experience();
+        setChanged();
     }
 
     public static boolean mineralBonusEligible(ItemStack input, ItemStack result) {

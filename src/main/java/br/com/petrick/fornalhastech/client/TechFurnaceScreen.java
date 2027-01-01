@@ -1,6 +1,7 @@
 package br.com.petrick.fornalhastech.client;
 
 import static br.com.petrick.fornalhastech.menu.TechFurnaceLayout.*;
+import br.com.petrick.fornalhastech.item.TechCoreItem;
 import br.com.petrick.fornalhastech.menu.TechFurnaceMenu;
 import br.com.petrick.fornalhastech.blockentity.FurnaceSlots;
 import net.minecraft.client.gui.GuiGraphics;
@@ -94,6 +95,10 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         sprite(graphics, arrowX, arrowY, 79, 34, 24, 16);
         int progress = menu.getCookProgress();
         if (progress > 0) sprite(graphics, arrowX, arrowY, 176, 14, progress, 16);
+        if (menu.getCarried().isEmpty()
+                && inside(mouseX, mouseY, leftPos + arrowX, topPos + arrowY, 24, 16)) {
+            graphics.setTooltipForNextFrame(TechCoreItem.speedTooltip(menu.getCoreTier()), mouseX, mouseY);
+        }
     }
 
     private void renderGenerator(GuiGraphics graphics) {
@@ -225,7 +230,7 @@ public class TechFurnaceScreen extends AbstractContainerScreen<TechFurnaceMenu> 
         return super.mouseClicked(event, doubleClick);
     }
 
-    private static boolean inside(double x, double y, int left, int top, int width, int height) {
+    private static boolean inside(double x, double y, double left, int top, int width, int height) {
         return x >= left && x < left + width && y >= top && y < top + height;
     }
 }

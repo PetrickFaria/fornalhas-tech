@@ -89,7 +89,7 @@ def rgba_png(path):
     pixels = [tuple(row[i:i + 4]) for row in rows for i in range(0, stride, 4)]
     return (width, height), pixels
 
-assert "mod_version=1.0.69" in (ROOT / "gradle.properties").read_text()
+assert "mod_version=1.0.70" in (ROOT / "gradle.properties").read_text()
 assert 'version="${version}"' in (ROOT / "src/main/resources/META-INF/neoforge.mods.toml").read_text()
 
 # Only animation intensity may vary. The silhouettes and cutouts are the
@@ -353,7 +353,7 @@ assert "TechFurnaceBlock.VISUAL_COLOR, effectiveVisualColor()" in ENTITY
 assert "level.setBlock(worldPosition, next, 3)" in ENTITY
 assert 'output.putInt("Color", color)' in ENTITY and 'input.getIntOr("Color", 0)' in ENTITY
 assert "color = value" in ENTITY and "effectiveVisualColor()" in ENTITY
-assert "int speed = SPEED[coreTier()]" in ENTITY
+assert "int budget = FuelWork.speedMultiplier(coreTier()) * FuelWork.WORK_PER_TICK" in ENTITY
 
 # Empty appearance is pure black, bypasses emissive overlays and emits no redstone dust.
 assert "default -> 0xFF000000" in BLOCK
